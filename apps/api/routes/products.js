@@ -1,0 +1,743 @@
+const express = require("express");
+const router = express.Router();
+const supabaseAdmin = require("../supabase");
+const { getNativePool } = require("../nativeSessions");
+const { authenticate } = require("../middleware/authMiddleware");
+const { validateUuidParam } = require("../middleware/validateUuid");
+const { validateBody } = require("../middleware/validateBody");
+const {
+  createProductSchema,
+  updateProductSchema,
+  createCategorySchema,
+  updateCategorySchema,
+} = require("../validation/schemas");
+const { sendSuccess, sendError } = require("../utils/apiResponse");
+
+router.param("id", validateUuidParam("id"));
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+async function createNativeProduct(req, res, profile) {
+  const { product_code, product_name, barcode, brand, model, category_id, selling_price, branch_id } = req.body;
+  const code = String(product_code || "").trim();
+  const name = String(product_name || "").trim();
+  const cleanBarcode = String(barcode || "").trim() || null;
+  const price = Number(selling_price);
+  if (!code || !name || selling_price === "" || selling_price === null || selling_price === undefined || !Number.isFinite(price) || price < 0) {
+    return sendError(res, { status: 400, message: "Product code, product name and valid selling price are required" });
+  }
+  if (!UUID_PATTERN.test(String(branch_id || ""))) return sendError(res, { status: 400, message: "A valid branch is required" });
+  if (profile.role === "admin" && profile.branch_id !== branch_id) return sendError(res, { status: 403, message: "Admin can only add products for the assigned branch" });
+  if (category_id && !UUID_PATTERN.test(String(category_id))) return sendError(res, { status: 400, message: "Invalid category ID" });
+
+  const db = getNativePool();
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const branch = await client.query("SELECT id FROM branches WHERE id = $1 AND is_active = true", [branch_id]);
+    if (!branch.rowCount) {
+      await client.query("ROLLBACK");
+      return sendError(res, { status: 400, message: "Invalid or inactive branch" });
+    }
+    if (category_id) {
+      const category = await client.query("SELECT id FROM categories WHERE id = $1 AND is_active = true", [category_id]);
+      if (!category.rowCount) {
+        await client.query("ROLLBACK");
+        return sendError(res, { status: 400, message: "Invalid or inactive category" });
+      }
+    }
+    const inserted = await client.query(
+      `INSERT INTO products (product_code, product_name, barcode, brand, model, category_id, selling_price, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, true) RETURNING *`,
+      [code, name, cleanBarcode, String(brand || "").trim() || null, String(model || "").trim() || null, category_id || null, price]
+    );
+    const product = inserted.rows[0];
+    await client.query("INSERT INTO branch_stock (branch_id, product_id, quantity, low_stock_level) VALUES ($1, $2, 0, 1)", [branch_id, product.id]);
+    await client.query("COMMIT");
+    return sendSuccess(res, {
+      status: 201,
+      message: "Product created successfully.",
+      data: { product: { ...product, selling_price: Number(product.selling_price) } },
+    });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function updateNativeProduct(req, res, updates) {
+  if (!UUID_PATTERN.test(String(req.params.id || ""))) return sendError(res, { status: 400, message: "Invalid product ID" });
+  if (updates.category_id && !UUID_PATTERN.test(updates.category_id)) return sendError(res, { status: 400, message: "Invalid category ID" });
+  const db = getNativePool();
+  if (updates.category_id) {
+    const category = await db.query("SELECT id FROM categories WHERE id = $1 AND is_active = true", [updates.category_id]);
+    if (!category.rowCount) return sendError(res, { status: 400, message: "Invalid or inactive category" });
+  }
+  const fields = Object.keys(updates);
+  const assignments = fields.map((field, index) => `${field} = $${index + 1}`).join(", ");
+  const values = fields.map((field) => updates[field]);
+  values.push(req.params.id);
+  const result = await db.query(`UPDATE products SET ${assignments} WHERE id = $${values.length} RETURNING *`, values);
+  if (!result.rowCount) return sendError(res, { status: 404, message: "Product not found." });
+  const product = result.rows[0];
+  return sendSuccess(res, {
+    message: "Product updated successfully.",
+    data: { product: { ...product, selling_price: Number(product.selling_price) } },
+  });
+}
+
+async function getNativeProductCatalog(profile, requestedBranchId) {
+  if (profile.role === "admin" && !profile.branch_id) {
+    return { status: 403, error: "Admin branch is not assigned" };
+  }
+  if (profile.role === "admin" && requestedBranchId && requestedBranchId !== profile.branch_id) {
+    return { status: 403, error: "Admin can only access the assigned branch" };
+  }
+
+  const branchScopeId = profile.role === "admin" ? profile.branch_id : null;
+  const db = getNativePool();
+  const branchResult = await db.query(
+    `SELECT id, branch_code, branch_name
+       FROM branches
+      WHERE is_active = true
+        AND ($1::uuid IS NULL OR id = $1::uuid)
+      ORDER BY branch_code`,
+    [branchScopeId]
+  );
+  const branches = branchResult.rows;
+  const selectedBranchId = profile.role === "admin" ? profile.branch_id : requestedBranchId || branches[0]?.id;
+  if (!selectedBranchId || !branches.some((branch) => branch.id === selectedBranchId)) {
+    return { status: 400, error: "No active branch available" };
+  }
+
+  const [categoriesResult, productsResult, stockResult] = await Promise.all([
+    db.query("SELECT id, category_name FROM categories WHERE is_active = true ORDER BY category_name"),
+    db.query(
+      `SELECT id, product_code, barcode, product_name, brand, model, category_id,
+              selling_price, is_active, created_at
+         FROM products
+        ORDER BY product_name`
+    ),
+    db.query(
+      "SELECT product_id, quantity, low_stock_level FROM branch_stock WHERE branch_id = $1",
+      [selectedBranchId]
+    ),
+  ]);
+
+  const stockMap = new Map(stockResult.rows.map((item) => [item.product_id, item]));
+  return {
+    success: true,
+    role: profile.role,
+    branches,
+    categories: categoriesResult.rows,
+    products: productsResult.rows.map((product) => {
+      const stock = stockMap.get(product.id);
+      return {
+        ...product,
+        selling_price: Number(product.selling_price),
+        stock: Number(stock?.quantity || 0),
+        low_stock_level: Number(stock?.low_stock_level ?? 1),
+      };
+    }),
+    branch_id: selectedBranchId,
+  };
+}
+
+async function validateBranch(branchId) {
+  if (!branchId) return false;
+
+  const { data, error } = await supabaseAdmin
+    .from("branches")
+    .select("id")
+    .eq("id", branchId)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  return !error && !!data;
+}
+
+// GET: Products, categories, branches and selected branch stock
+router.get("/", authenticate({ roles: ["owner", "admin"], allowNative: true }), async (req, res) => {
+  try {
+    const profile = req.profile;
+    if (req.authMode === "native") {
+      const result = await getNativeProductCatalog(profile, req.query.branch_id);
+      if (result.status) return sendError(res, { status: result.status, message: result.error });
+      const { success: _s, ...catalogData } = result;
+      return sendSuccess(res, { message: "Products loaded.", data: catalogData });
+    }
+
+    const requestedBranch = req.query.branch_id;
+
+    let branchId = requestedBranch;
+
+    if (profile.role === "admin") {
+      branchId = profile.branch_id;
+
+      if (requestedBranch && requestedBranch !== profile.branch_id) {
+        return sendError(res, {
+          status: 403,
+          message: "Admin can only access the assigned branch.",
+        });
+      }
+    }
+
+    const [
+      { data: branches, error: branchError },
+      { data: categories, error: categoryError },
+      { data: products, error: productError },
+    ] = await Promise.all([
+      supabaseAdmin
+        .from("branches")
+        .select("id, branch_code, branch_name")
+        .eq("is_active", true)
+        .order("branch_code"),
+
+      supabaseAdmin
+        .from("categories")
+        .select("id, category_name")
+        .eq("is_active", true)
+        .order("category_name"),
+
+      supabaseAdmin
+        .from("products")
+        .select(
+          "id, product_code, barcode, product_name, brand, model, category_id, selling_price, is_active, created_at"
+        )
+        .order("product_name"),
+    ]);
+
+    if (branchError) throw branchError;
+    if (categoryError) throw categoryError;
+    if (productError) throw productError;
+
+    if (!branchId && branches?.length) {
+      branchId = branches[0].id;
+    }
+
+    if (!branchId || !(await validateBranch(branchId))) {
+      return sendError(res, { status: 400, message: "No active branch available" });
+    }
+
+    const { data: stock, error: stockError } = await supabaseAdmin
+      .from("branch_stock")
+      .select("product_id, quantity, low_stock_level")
+      .eq("branch_id", branchId);
+
+    if (stockError) throw stockError;
+
+    const stockMap = new Map(
+      (stock || []).map((item) => [item.product_id, item])
+    );
+
+    const result = (products || []).map((product) => {
+      const branchStock = stockMap.get(product.id);
+
+      return {
+        ...product,
+        selling_price: Number(product.selling_price),
+        stock: Number(branchStock?.quantity || 0),
+        low_stock_level: Number(branchStock?.low_stock_level ?? 1),
+      };
+    });
+
+    return sendSuccess(res, {
+      message: "Products loaded.",
+      data: {
+        role: profile.role,
+        branches: branches || [],
+        categories: categories || [],
+        products: result,
+        branch_id: branchId,
+      },
+    });
+  } catch (error) {
+    return sendError(res, {
+      status: 500,
+      message: "Unable to load products.",
+      logLabel: "Products GET error:",
+      error,
+    });
+  }
+});
+
+// POST: Create a product and its zero-stock branch record
+router.post("/", authenticate({ roles: ["owner", "admin"], allowNative: true }), validateBody(createProductSchema), async (req, res) => {
+  try {
+    const profile = req.profile;
+    if (req.authMode === "native") return await createNativeProduct(req, res, profile);
+
+    const {
+      product_code,
+      product_name,
+      barcode,
+      brand,
+      model,
+      category_id,
+      selling_price,
+      branch_id,
+    } = req.body;
+
+    const code = String(product_code || "").trim();
+    const name = String(product_name || "").trim();
+    const cleanBarcode = String(barcode || "").trim() || null;
+    const price = Number(selling_price);
+
+    if (!code || !name || selling_price === "" ||
+        selling_price === null || selling_price === undefined ||
+        !Number.isFinite(price) || price < 0) {
+      return sendError(res, { status: 400, message: "Product code, product name and valid selling price are required" });
+    }
+
+    if (!branch_id) {
+      return sendError(res, { status: 400, message: "Branch is required" });
+    }
+
+    if (
+      profile.role === "admin" &&
+      profile.branch_id !== branch_id
+    ) {
+      return sendError(res, { status: 403, message: "Admin can only add products for the assigned branch" });
+    }
+
+    if (!(await validateBranch(branch_id))) {
+      return sendError(res, { status: 400, message: "Invalid or inactive branch" });
+    }
+
+    if (category_id) {
+      const { data: category, error: categoryError } =
+        await supabaseAdmin
+          .from("categories")
+          .select("id")
+          .eq("id", category_id)
+          .eq("is_active", true)
+          .maybeSingle();
+
+      if (categoryError || !category) {
+        return sendError(res, { status: 400, message: "Invalid or inactive category" });
+      }
+    }
+
+    const { data: existingCode, error: codeError } =
+      await supabaseAdmin
+        .from("products")
+        .select("id")
+        .eq("product_code", code)
+        .maybeSingle();
+
+    if (codeError) throw codeError;
+
+    if (existingCode) {
+      return sendError(res, { status: 409, message: "Product code already exists" });
+    }
+
+    if (cleanBarcode) {
+      const { data: existingBarcode, error: barcodeError } =
+        await supabaseAdmin
+          .from("products")
+          .select("id")
+          .eq("barcode", cleanBarcode)
+          .maybeSingle();
+
+      if (barcodeError) throw barcodeError;
+
+      if (existingBarcode) {
+        return sendError(res, { status: 409, message: "Barcode already assigned to another product" });
+      }
+    }
+
+    const { data: product, error: insertError } =
+      await supabaseAdmin
+        .from("products")
+        .insert({
+          product_code: code,
+          product_name: name,
+          barcode: cleanBarcode,
+          brand: String(brand || "").trim() || null,
+          model: String(model || "").trim() || null,
+          category_id: category_id || null,
+          selling_price: price,
+          is_active: true,
+        })
+        .select()
+        .single();
+
+    if (insertError) throw insertError;
+
+    const { error: stockError } = await supabaseAdmin
+      .from("branch_stock")
+      .insert({
+        branch_id,
+        product_id: product.id,
+        quantity: 0,
+        low_stock_level: 1,
+      });
+
+    if (stockError) {
+      // Remove only this newly created product if stock setup fails.
+      const { error: rollbackError } = await supabaseAdmin
+        .from("products")
+        .delete()
+        .eq("id", product.id);
+
+      if (rollbackError) {
+        console.error("Product rollback error:", rollbackError);
+      }
+
+      throw stockError;
+    }
+
+    return sendSuccess(res, { status: 201, message: "Product created successfully", data: { product } });
+  } catch (error) {
+    console.error("Products POST error:", error);
+
+    if (error.code === "23505") {
+      return sendError(res, { status: 409, message: "Product code or barcode already exists" });
+    }
+
+    return sendError(res, { status: 500, message: "Unable to create product" });
+  }
+});
+
+// PATCH: Edit product details or deactivate/reactivate
+router.patch("/:id", authenticate({ roles: ["owner", "admin"], allowNative: true }), validateBody(updateProductSchema), async (req, res) => {
+  try {
+    const nativeProfile = req.authMode === "native" ? req.profile : null;
+
+    const updates = {};
+    const allowedFields = [
+      "product_code",
+      "product_name",
+      "barcode",
+      "brand",
+      "model",
+      "category_id",
+      "selling_price",
+      "is_active",
+    ];
+
+    for (const field of allowedFields) {
+      if (Object.prototype.hasOwnProperty.call(req.body, field)) {
+        updates[field] = req.body[field];
+      }
+    }
+if (
+  updates.is_active !== undefined &&
+  typeof updates.is_active !== "boolean"
+) {
+  return sendError(res, { status: 400, message: "is_active must be true or false" });
+}
+
+if (updates.category_id !== undefined) {
+  if (updates.category_id === "" || updates.category_id === null) {
+    updates.category_id = null;
+  } else if (typeof updates.category_id !== "string") {
+    return sendError(res, { status: 400, message: "Invalid category ID" });
+  }
+}
+
+if (
+  updates.selling_price !== undefined &&
+  (updates.selling_price === null ||
+(typeof updates.selling_price === "string" &&
+ updates.selling_price.trim() === ""))
+) {
+  return sendError(res, { status: 400, message: "Selling price is required" });
+}
+    if (Object.keys(updates).length === 0) {
+      return sendError(res, { status: 400, message: "No product fields supplied" });
+    }
+
+    if (updates.product_code !== undefined) {
+      updates.product_code = String(updates.product_code).trim();
+
+      if (!updates.product_code) {
+        return sendError(res, { status: 400, message: "Product code cannot be empty" });
+      }
+    }
+
+    if (updates.product_name !== undefined) {
+      updates.product_name = String(updates.product_name).trim();
+
+      if (!updates.product_name) {
+        return sendError(res, { status: 400, message: "Product name cannot be empty" });
+      }
+    }
+
+    if (updates.barcode !== undefined) {
+      updates.barcode = String(updates.barcode || "").trim() || null;
+    }
+
+    if (updates.selling_price !== undefined) {
+      updates.selling_price = Number(updates.selling_price);
+
+      if (!Number.isFinite(updates.selling_price) ||
+          updates.selling_price < 0) {
+        return sendError(res, { status: 400, message: "Invalid selling price" });
+      }
+    }
+
+    if (updates.category_id) {
+      const { data: category, error } = await supabaseAdmin
+        .from("categories")
+        .select("id")
+        .eq("id", updates.category_id)
+        .eq("is_active", true)
+        .maybeSingle();
+
+      if (error || !category) {
+        return sendError(res, { status: 400, message: "Invalid or inactive category" });
+      }
+    }
+
+    if (updates.product_code !== undefined) {
+      const { data: duplicate, error } = await supabaseAdmin
+        .from("products")
+        .select("id")
+        .eq("product_code", updates.product_code)
+        .neq("id", req.params.id)
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (duplicate) {
+        return sendError(res, { status: 409, message: "Product code already exists" });
+      }
+    }
+
+    if (updates.barcode) {
+      const { data: duplicate, error } = await supabaseAdmin
+        .from("products")
+        .select("id")
+        .eq("barcode", updates.barcode)
+        .neq("id", req.params.id)
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (duplicate) {
+        return sendError(res, { status: 409, message: "Barcode already exists" });
+      }
+    }
+
+    for (const field of ["brand", "model"]) {
+      if (updates[field] !== undefined) {
+        updates[field] = String(updates[field] || "").trim() || null;
+      }
+    }
+
+    if (nativeProfile) return await updateNativeProduct(req, res, updates);
+
+    const { data: product, error } = await supabaseAdmin
+      .from("products")
+      .update(updates)
+      .eq("id", req.params.id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    return sendSuccess(res, { message: "Product updated successfully", data: { product } });
+  } catch (error) {
+    console.error("Products PATCH error:", error);
+
+    if (error.code === "23505") {
+      return sendError(res, { status: 409, message: "Product code or barcode already exists" });
+    }
+
+    return sendError(res, { status: 500, message: "Unable to update product" });
+  }
+});
+// GET: Load all categories for category management
+router.get("/categories", authenticate({ roles: ["owner", "admin"], allowNative: true }), async (req, res) => {
+  try {
+    if (req.authMode === "native") {
+      const { rows } = await getNativePool().query(
+        "SELECT id, category_name, is_active, created_at FROM categories ORDER BY category_name"
+      );
+      return sendSuccess(res, { message: "Categories loaded.", data: { categories: rows } });
+    }
+
+    const { data: categories, error } = await supabaseAdmin
+      .from("categories")
+      .select("id, category_name, is_active, created_at")
+      .order("category_name");
+
+    if (error) throw error;
+
+    return sendSuccess(res, {
+      message: "Categories loaded.",
+      data: { categories: categories || [] },
+    });
+  } catch (error) {
+    return sendError(res, {
+      status: 500,
+      message: "Unable to load categories.",
+      logLabel: "Categories GET error:",
+      error,
+    });
+  }
+});
+// POST: Create a new category
+router.post("/categories", authenticate({ roles: ["owner", "admin"], allowNative: true }), validateBody(createCategorySchema), async (req, res) => {
+  try {
+    if (req.authMode === "native") {
+      const categoryName = req.validatedBody.category_name;
+      const db = getNativePool();
+      const duplicate = await db.query("SELECT id FROM categories WHERE lower(category_name) = lower($1)", [categoryName]);
+      if (duplicate.rowCount) return sendError(res, { status: 409, message: "This category already exists." });
+      const inserted = await db.query("INSERT INTO categories (category_name, is_active) VALUES ($1, true) RETURNING *", [categoryName]);
+      return sendSuccess(res, { status: 201, message: "Category created successfully.", data: { category: inserted.rows[0] } });
+    }
+
+    const categoryName = req.validatedBody.category_name;
+
+    if (!categoryName) {
+      return sendError(res, { status: 400, message: "Category name is required" });
+    }
+
+    if (categoryName.length > 100) {
+      return sendError(res, { status: 400, message: "Category name cannot exceed 100 characters" });
+    }
+
+    const { data: existingCategories, error: checkError } =
+      await supabaseAdmin
+        .from("categories")
+        .select("id, category_name");
+
+    if (checkError) throw checkError;
+
+    const duplicate = (existingCategories || []).some(
+      (category) =>
+        category.category_name.trim().toLowerCase() ===
+        categoryName.toLowerCase()
+    );
+
+    if (duplicate) {
+      return sendError(res, { status: 409, message: "This category already exists" });
+    }
+
+    const { data: category, error } = await supabaseAdmin
+      .from("categories")
+      .insert({
+        category_name: categoryName,
+        is_active: true,
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    return sendSuccess(res, { status: 201, message: "Category created successfully", data: { category } });
+  } catch (error) {
+    console.error("Category POST error:", error);
+
+    if (error.code === "23505") {
+      return sendError(res, { status: 409, message: "This category already exists" });
+    }
+
+    return sendError(res, { status: 500, message: "Unable to create category" });
+  }
+});
+
+// PATCH: Rename, activate or deactivate a category
+router.patch("/categories/:id", authenticate({ roles: ["owner", "admin"], allowNative: true }), validateBody(updateCategorySchema), async (req, res) => {
+  try {
+    const nativeProfile = req.authMode === "native" ? req.profile : null;
+
+    const updates = {};
+
+    if (
+      Object.prototype.hasOwnProperty.call(
+        req.body,
+        "category_name"
+      )
+    ) {
+      const categoryName = String(req.body.category_name || "").trim();
+
+      if (!categoryName || categoryName.length > 100) {
+        return sendError(res, { status: 400, message: "Enter a valid category name (maximum 100 characters)" });
+      }
+
+      const { data: existingCategories, error: checkError } =
+        await supabaseAdmin
+          .from("categories")
+          .select("id, category_name")
+          .neq("id", req.params.id);
+
+      if (checkError) throw checkError;
+
+      const duplicate = (existingCategories || []).some(
+        (category) =>
+          category.category_name.trim().toLowerCase() ===
+          categoryName.toLowerCase()
+      );
+
+      if (duplicate) {
+        return sendError(res, { status: 409, message: "This category name already exists" });
+      }
+
+      updates.category_name = categoryName;
+    }
+
+    if (
+      Object.prototype.hasOwnProperty.call(req.body, "is_active")
+    ) {
+      if (typeof req.body.is_active !== "boolean") {
+        return sendError(res, { status: 400, message: "is_active must be true or false" });
+      }
+
+      updates.is_active = req.body.is_active;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return sendError(res, { status: 400, message: "No category changes supplied" });
+    }
+
+    if (nativeProfile) {
+      if (!UUID_PATTERN.test(String(req.params.id || ""))) return sendError(res, { status: 400, message: "Invalid category ID" });
+      const db = getNativePool();
+      if (updates.category_name) {
+        const duplicate = await db.query(
+          "SELECT id FROM categories WHERE lower(category_name) = lower($1) AND id <> $2",
+          [updates.category_name, req.params.id]
+        );
+        if (duplicate.rowCount) return sendError(res, { status: 409, message: "This category name already exists" });
+      }
+      const fields = Object.keys(updates);
+      const values = fields.map((field) => updates[field]);
+      const assignments = fields.map((field, index) => `${field} = $${index + 1}`).join(", ");
+      values.push(req.params.id);
+      const result = await db.query(`UPDATE categories SET ${assignments} WHERE id = $${values.length} RETURNING *`, values);
+      if (!result.rowCount) return sendError(res, { status: 404, message: "Category not found" });
+      return sendSuccess(res, { message: "Category updated successfully", data: { category: result.rows[0] } });
+    }
+
+    const { data: category, error } = await supabaseAdmin
+      .from("categories")
+      .update(updates)
+      .eq("id", req.params.id)
+      .select()
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (!category) {
+      return sendError(res, { status: 404, message: "Category not found" });
+    }
+
+    return sendSuccess(res, { message: "Category updated successfully", data: { category } });
+  } catch (error) {
+    console.error("Category PATCH error:", error);
+
+    if (error.code === "23505") {
+      return sendError(res, { status: 409, message: "This category name already exists" });
+    }
+
+    return sendError(res, { status: 500, message: "Unable to update category" });
+  }
+});
+
+module.exports = router;

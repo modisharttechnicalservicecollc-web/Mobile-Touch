@@ -1,0 +1,544 @@
+import { useEffect, useState } from "react";
+import { apiFetch } from "./lib/api";
+import "./Purchases.css";
+
+type Branch = {
+  id: string;
+  branch_code: string;
+  branch_name: string;
+};
+
+type Supplier = {
+  id: string;
+  supplier_name: string;
+};
+
+type Product = {
+  id: string;
+  product_code: string;
+  product_name: string;
+  barcode: string | null;
+  brand: string | null;
+  model: string | null;
+  selling_price: number;
+  stock: number;
+};
+
+type PurchaseItem = {
+  product: Product;
+  quantity: number;
+  purchase_price: number;
+};
+
+function createPurchaseNumber() {
+  return `PUR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+}
+
+export default function Purchases() {
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [items, setItems] = useState<PurchaseItem[]>([]);
+
+  const [role, setRole] = useState("");
+  const [branchId, setBranchId] = useState("");
+  const [supplierId, setSupplierId] = useState("");
+  const [unregisteredSupplierName, setUnregisteredSupplierName] = useState("");
+  const [purchaseDate, setPurchaseDate] = useState(
+    new Date().toLocaleDateString("en-CA")
+  );
+  const [purchaseNumber, setPurchaseNumber] = useState(createPurchaseNumber);
+  const [notes, setNotes] = useState("");
+  const [search, setSearch] = useState("");
+  const [barcodeInput, setBarcodeInput] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  type ProductCatalogResponse = {
+    products?: (Product & { is_active?: boolean })[];
+    branches?: Branch[];
+    role?: string;
+    branch_id?: string;
+  };
+
+  async function fetchProductCatalog(selectedBranch?: string) {
+    const query = selectedBranch ? `?branch_id=${encodeURIComponent(selectedBranch)}` : "";
+    return apiFetch<ProductCatalogResponse>(`/api/products${query}`);
+  }
+
+  function applyProductCatalog(result: ProductCatalogResponse) {
+    setProducts(
+      (result.products || [])
+        .filter((product) => product.is_active !== false)
+        .map((product) => ({
+          ...product,
+          selling_price: Number(product.selling_price),
+          stock: Number(product.stock || 0),
+        }))
+    );
+    setBranches(result.branches || []);
+    setRole(result.role || "");
+    setBranchId(result.branch_id || "");
+  }
+
+  async function loadProducts(selectedBranch?: string) {
+    const result = await fetchProductCatalog(selectedBranch);
+    applyProductCatalog(result);
+  }
+
+  useEffect(() => {
+    async function initialize() {
+      try {
+        await Promise.resolve();
+        setLoading(true);
+        setError("");
+
+        const [productResult, supplierResult] = await Promise.all([
+          apiFetch<ProductCatalogResponse>("/api/products"),
+          apiFetch<{ suppliers?: (Supplier & { is_active?: boolean })[] }>("/api/suppliers"),
+        ]);
+
+        setProducts(
+          (productResult.products || [])
+            .filter((product) => product.is_active !== false)
+            .map((product) => ({
+              ...product,
+              selling_price: Number(product.selling_price),
+              stock: Number(product.stock || 0),
+            }))
+        );
+        setBranches(productResult.branches || []);
+        setRole(productResult.role || "");
+        setSuppliers((supplierResult.suppliers || []).filter((supplier) => supplier.is_active !== false));
+
+        const selectedBranch = productResult.branch_id;
+
+        if (!selectedBranch) {
+          throw new Error("No branch assigned or available.");
+        }
+
+        setBranchId(selectedBranch);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Unable to load purchase data."
+        );
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    void initialize();
+  }, []);
+
+  async function changeBranch(id: string) {
+    try {
+      setError("");
+      setBranchId(id);
+      setItems([]);
+      setLoading(true);
+      await loadProducts(id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load stock.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function addProduct(product: Product) {
+    setError("");
+    setItems((current) => {
+      const existing = current.find(
+        (item) => item.product.id === product.id
+      );
+
+      if (existing) {
+        return current.map((item) =>
+          item.product.id === product.id
+            ? { ...item, quantity: item.quantity + 1 }
+            : item
+        );
+      }
+
+      return [
+        ...current,
+        { product, quantity: 1, purchase_price: 0 },
+      ];
+    });
+  }
+function handleBarcodeScan(value: string) {
+  const barcode = value.trim();
+
+  if (!barcode) return;
+
+  const product = products.find(
+    (item) => item.barcode?.trim() === barcode
+  );
+
+  if (!product) {
+    setError(`Barcode "${barcode}" not found. Please check the product barcode.`);
+    setBarcodeInput("");
+    return;
+  }
+
+  addProduct(product);
+  setBarcodeInput("");
+}
+  function updateItem(
+    productId: string,
+    field: "quantity" | "purchase_price",
+    value: string
+  ) {
+    setItems((current) =>
+      current.map((item) =>
+        item.product.id === productId
+          ? { ...item, [field]: value === "" ? 0 : Number(value) }
+          : item
+      )
+    );
+  }
+
+  function removeItem(productId: string) {
+    setItems((current) =>
+      current.filter((item) => item.product.id !== productId)
+    );
+  }
+
+  const totalAmount = items.reduce(
+    (total, item) => total + item.quantity * item.purchase_price,
+    0
+  );
+
+  const filteredProducts = products.filter((product) => {
+    const term = search.toLowerCase();
+
+    return (
+      product.product_name.toLowerCase().includes(term) ||
+      product.product_code.toLowerCase().includes(term) ||
+      (product.brand || "").toLowerCase().includes(term) ||
+      (product.model || "").toLowerCase().includes(term)
+    );
+  });
+
+  async function savePurchase() {
+    try {
+      setError("");
+      setSuccess("");
+
+      if (!branchId) throw new Error("Please select a branch.");
+      if (items.length === 0) throw new Error("Please add at least one product.");
+      if (supplierId === "other" && !unregisteredSupplierName.trim()) {
+        throw new Error("Enter the unregistered supplier name.");
+      }
+      if (unregisteredSupplierName.trim().length > 150) {
+        throw new Error("Supplier name cannot exceed 150 characters.");
+      }
+
+      for (const item of items) {
+        if (
+          !Number.isInteger(item.quantity) ||
+          item.quantity <= 0 ||
+          !Number.isFinite(item.purchase_price) ||
+          item.purchase_price < 0
+        ) {
+          throw new Error("Check product quantities and purchase prices.");
+        }
+      }
+
+      const confirmed = window.confirm(
+        `Save this purchase?\n\nProducts: ${items.length}\nTotal: ₹${totalAmount.toFixed(2)}\n\nStock will increase after successful saving.`
+      );
+
+      if (!confirmed) return;
+
+      setSaving(true);
+
+      await apiFetch("/api/purchases", {
+        method: "POST",
+        body: JSON.stringify({
+          branch_id: branchId,
+          purchase_number: purchaseNumber,
+          supplier_id: supplierId === "other" ? "other" : supplierId || null,
+          supplier_name: supplierId === "other" ? unregisteredSupplierName.trim() : null,
+          purchase_date: purchaseDate,
+          notes,
+          items: items.map((item) => ({
+            product_id: item.product.id,
+            quantity: item.quantity,
+            purchase_price: item.purchase_price,
+          })),
+        }),
+      });
+
+      setSuccess(`Purchase ${purchaseNumber} saved successfully. Branch stock has been updated.`);
+      setItems([]);
+      setNotes("");
+      setSupplierId("");
+      setUnregisteredSupplierName("");
+      setPurchaseNumber(createPurchaseNumber());
+
+      await loadProducts(branchId);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to save purchase."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return <div className="purchase-page">Loading purchase data...</div>;
+  }
+
+  return (
+    <div className="purchase-page">
+      <div className="purchase-heading">
+        <div>
+          <h1>Purchase Entry</h1>
+          <p>Record new stock purchases from suppliers.</p>
+        </div>
+        <span className="purchase-role">{role.toUpperCase()}</span>
+      </div>
+
+      <div className="purchase-guide">
+        <strong>How to record a purchase</strong>
+        <ol>
+          <li>Select the branch and supplier, then confirm the purchase date.</li>
+          <li>Scan a product barcode or search for a product and click <b>+ Add</b>.</li>
+          <li>In Purchase Items, enter the received quantity and unit purchase price.</li>
+          <li>Review the total, then click <b>Save Purchase &amp; Update Stock</b>.</li>
+        </ol>
+        <span>Stock increases only after the purchase is saved successfully.</span>
+      </div>
+
+      {error && <div className="purchase-error">{error}</div>}
+      {success && <div className="purchase-success">{success}</div>}
+
+      <div className="purchase-card">
+        <h2>Purchase Details</h2>
+<div className="purchase-barcode-section">
+  <label>Scan Product Barcode (USB / Bluetooth)</label>
+  <input
+    type="text"
+    value={barcodeInput}
+    onChange={(e) => setBarcodeInput(e.target.value)}
+    onKeyDown={(e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        handleBarcodeScan(barcodeInput);
+      }
+    }}
+    placeholder="Scan barcode here or enter barcode manually..."
+    autoComplete="off"
+  />
+  <small>
+    Scan a product barcode. Matching product will be added automatically.
+  </small>
+</div>
+        <div className="purchase-form-grid">
+          <label>
+            Purchase Number (auto-generated)
+            <input value={purchaseNumber} readOnly />
+          </label>
+
+          <label>
+            Purchase Date
+            <input
+              type="date"
+              value={purchaseDate}
+              onChange={(e) => setPurchaseDate(e.target.value)}
+            />
+          </label>
+
+          <label>
+            Branch
+            <select
+              value={branchId}
+              disabled={role === "admin"}
+              onChange={(e) => changeBranch(e.target.value)}
+            >
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.branch_code} - {branch.branch_name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Supplier
+            <select
+              value={supplierId}
+              onChange={(e) => {
+                setSupplierId(e.target.value);
+                if (e.target.value !== "other") setUnregisteredSupplierName("");
+              }}
+            >
+              <option value="">Select supplier</option>
+              <option value="other">Other (Not Registered)</option>
+              {suppliers.map((supplier) => (
+                <option key={supplier.id} value={supplier.id}>
+                  {supplier.supplier_name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {supplierId === "other" && (
+            <label>
+              Unregistered Supplier Name
+              <input
+                type="text"
+                value={unregisteredSupplierName}
+                onChange={(event) => setUnregisteredSupplierName(event.target.value)}
+                maxLength={150}
+                placeholder="Enter supplier name"
+                required
+                disabled={saving}
+              />
+            </label>
+          )}
+        </div>
+      </div>
+
+      <div className="purchase-card">
+        <h2>Select Products</h2>
+
+        <input
+          className="purchase-search"
+          placeholder="Search product name, code, brand or model..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+
+        <div className="purchase-product-list">
+          {filteredProducts.map((product) => (
+            <div className="purchase-product" key={product.id}>
+              <div>
+                <strong>{product.product_name}</strong>
+                <small>
+                  {product.product_code} · {product.brand || "No brand"}
+                  {product.model ? ` · ${product.model}` : ""}
+                </small>
+                <small>Current stock: {product.stock}</small>
+              </div>
+              <button
+                type="button"
+                onClick={() => addProduct(product)}
+                disabled={saving}
+              >
+                + Add
+              </button>
+            </div>
+          ))}
+
+          {filteredProducts.length === 0 && (
+            <p>No matching products found.</p>
+          )}
+        </div>
+      </div>
+
+      <div className="purchase-card">
+        <h2>Purchase Items</h2>
+
+        {items.length === 0 ? (
+          <p>No products added yet.</p>
+        ) : (
+          <div className="purchase-table-wrap">
+            <table className="purchase-table">
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>Quantity</th>
+                  <th>Purchase Price (₹)</th>
+                  <th>Total (₹)</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item) => (
+                  <tr key={item.product.id}>
+                    <td>
+                      {item.product.product_name}
+                      <small>{item.product.product_code}</small>
+                    </td>
+                    <td>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={item.quantity}
+                        disabled={saving}
+                        onChange={(e) =>
+                          updateItem(
+                            item.product.id,
+                            "quantity",
+                            e.target.value
+                          )
+                        }
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={item.purchase_price}
+                        disabled={saving}
+                        onChange={(e) =>
+                          updateItem(
+                            item.product.id,
+                            "purchase_price",
+                            e.target.value
+                          )
+                        }
+                      />
+                    </td>
+                    <td>
+                      ₹
+                      {(item.quantity * item.purchase_price).toFixed(2)}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="purchase-remove"
+                        disabled={saving}
+                        onClick={() => removeItem(item.product.id)}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <label className="purchase-notes">
+          Notes (optional)
+          <textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Invoice reference, supplier details or other notes..."
+          />
+        </label>
+
+        <div className="purchase-total">
+          <span>Purchase Total</span>
+          <strong>₹{totalAmount.toFixed(2)}</strong>
+        </div>
+
+        <button
+          type="button"
+          className="purchase-save"
+          onClick={savePurchase}
+          disabled={saving || items.length === 0}
+        >
+          {saving ? "Saving Purchase..." : "Save Purchase & Update Stock"}
+        </button>
+      </div>
+    </div>
+  );
+}

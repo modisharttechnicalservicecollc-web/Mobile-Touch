@@ -1,0 +1,1325 @@
+
+import { useCallback, useEffect, useState } from "react";
+import { apiFetch } from "./lib/api";
+import { downloadStockTemplate, parseStockUpload, type StockUploadRow } from "./stockExcel";
+import { BulkStockSection } from "./components/inventory/BulkStockSection";
+import { StockAdjustmentModal } from "./components/inventory/StockAdjustmentModal";
+import { StockTransferModal } from "./components/inventory/StockTransferModal";
+import { StockTransferHistory } from "./components/inventory/StockTransferHistory";
+import type {
+  Branch,
+  BulkStockPreviewRow,
+  InventoryItem,
+  InventoryResponse,
+  StockAdjustmentAudit,
+  StockTransfer,
+} from "./components/inventory/types";
+
+function Inventory() {
+  const [data, setData] = useState<InventoryResponse | null>(null);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [selectedBranch, setSelectedBranch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [lowStockOnly, setLowStockOnly] = useState(false);
+
+  const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
+  const [adjustmentType, setAdjustmentType] = useState<"add" | "remove">("add");
+  const [adjustmentQuantity, setAdjustmentQuantity] = useState("1");
+  const [adjustmentReason, setAdjustmentReason] = useState("");
+  const [adjustmentSaving, setAdjustmentSaving] = useState(false);
+  const [adjustmentMessage, setAdjustmentMessage] = useState("");
+  const [bulkRows, setBulkRows] = useState<StockUploadRow[]>([]);
+  const [bulkPreview, setBulkPreview] = useState<BulkStockPreviewRow[]>([]);
+  const [bulkFileName, setBulkFileName] = useState("");
+  const [bulkMessage, setBulkMessage] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  // Stock Transfer state
+  const [destinationBranches, setDestinationBranches] = useState<Branch[]>([]);
+  const [showTransferForm, setShowTransferForm] = useState(false);
+  const [transferProductId, setTransferProductId] = useState("");
+  const [transferDestination, setTransferDestination] = useState("");
+  const [transferQuantity, setTransferQuantity] = useState("1");
+  const [transferNotes, setTransferNotes] = useState("");
+  const [transferSaving, setTransferSaving] = useState(false);
+  const [transferMessage, setTransferMessage] = useState("");
+  const [transfers, setTransfers] = useState<StockTransfer[]>([]);
+  const [transferLoading, setTransferLoading] = useState(false);
+  const [transferActionId, setTransferActionId] = useState("");
+
+  // Stock adjustment history (read-only)
+  const [adjustmentHistory, setAdjustmentHistory] = useState<StockAdjustmentAudit[]>([]);
+  const [adjustmentHistoryLoading, setAdjustmentHistoryLoading] = useState(false);
+  const [adjustmentHistoryError, setAdjustmentHistoryError] = useState("");
+  const [adjustmentHistorySearch, setAdjustmentHistorySearch] = useState("");
+  const [adjustmentHistoryType, setAdjustmentHistoryType] = useState("all");
+
+  const loadInventory = useCallback(async (branchId: string) => {
+    try {
+      await Promise.resolve();
+      setLoading(true);
+      setError("");
+
+      const query = new URLSearchParams({ branch_id: branchId });
+      const result = await apiFetch<InventoryResponse>(`/api/inventory?${query.toString()}`);
+      setData(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load inventory");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadTransferBranches = useCallback(async () => {
+    const result = await apiFetch<{ branches?: Branch[] }>("/api/inventory/transfer/branches");
+    setDestinationBranches(result.branches || []);
+  }, []);
+
+  const loadTransfers = useCallback(async () => {
+    try {
+      await Promise.resolve();
+      setTransferLoading(true);
+      const result = await apiFetch<{ transfers?: StockTransfer[] }>("/api/inventory/transfers");
+      setTransfers(result.transfers || []);
+    } catch (err) {
+      setTransferMessage(
+        err instanceof Error ? err.message : "Unable to load stock transfers"
+      );
+    } finally {
+      setTransferLoading(false);
+    }
+  }, []);
+
+  const loadAdjustmentHistory = useCallback(async (branchId: string) => {
+    if (!branchId) {
+      setAdjustmentHistory([]);
+      return;
+    }
+
+    try {
+      await Promise.resolve();
+      setAdjustmentHistoryLoading(true);
+      setAdjustmentHistoryError("");
+
+      const query = new URLSearchParams({ branch_id: branchId });
+      const result = await apiFetch<{ adjustments?: StockAdjustmentAudit[] }>(
+        `/api/inventory/adjustments?${query.toString()}`
+      );
+      setAdjustmentHistory(result.adjustments || []);
+    } catch (err) {
+      setAdjustmentHistoryError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load stock adjustment history"
+      );
+    } finally {
+      setAdjustmentHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    async function initializeInventory() {
+      try {
+        await Promise.resolve();
+        setLoading(true);
+        setError("");
+
+        const result = await apiFetch<{ branches?: Branch[] }>("/api/inventory/availability");
+        const availableBranches: Branch[] = result.branches || [];
+        setBranches(availableBranches);
+
+        if (availableBranches.length === 0) {
+          setData(null);
+          throw new Error("No active or permitted branch available");
+        }
+
+        const firstBranchId = availableBranches[0].id;
+        setSelectedBranch(firstBranchId);
+
+        await Promise.all([
+          loadInventory(firstBranchId),
+          loadTransferBranches(),
+          loadTransfers(),
+        ]);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Unable to initialize inventory"
+        );
+        setLoading(false);
+      }
+    }
+
+    void initializeInventory();
+  }, [loadInventory, loadTransferBranches, loadTransfers]);
+
+  useEffect(() => {
+    if (selectedBranch) {
+      const timer = window.setTimeout(() => {
+        void loadAdjustmentHistory(selectedBranch);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [selectedBranch, loadAdjustmentHistory]);
+
+  function handleBranchChange(branchId: string) {
+    setSelectedBranch(branchId);
+    setSelectedItem(null);
+    setShowTransferForm(false);
+    setBulkRows([]);
+    setBulkPreview([]);
+    setBulkFileName("");
+    setBulkMessage("");
+    if (branchId) loadInventory(branchId);
+  }
+
+  function downloadTemplate() {
+    if (!data) return;
+    downloadStockTemplate(data.branch.branch_code, data.inventory.map((item) => ({
+      product_code: item.product_code,
+      barcode: item.barcode,
+      product_name: item.product_name,
+      quantity: item.quantity,
+    })));
+  }
+
+  async function previewStockFile(file: File | undefined) {
+    setBulkRows([]);
+    setBulkPreview([]);
+    setBulkFileName(file?.name || "");
+    setBulkMessage("");
+    if (!file) return;
+    if (!selectedBranch) {
+      setBulkMessage("Select a branch before uploading a stock sheet.");
+      return;
+    }
+    try {
+      setBulkBusy(true);
+      const parsedRows = await parseStockUpload(file);
+      if (parsedRows.length === 0) throw new Error("Enter a quantity in at least one stock row.");
+      if (parsedRows.length > 500) throw new Error("A single upload can include up to 500 products.");
+      const result = await apiFetch<{ rows?: BulkStockPreviewRow[] }>(
+        "/api/inventory/bulk-adjust/preview",
+        {
+          method: "POST",
+          body: JSON.stringify({ branch_id: selectedBranch, rows: parsedRows }),
+        }
+      );
+      setBulkRows(parsedRows);
+      setBulkPreview(result.rows || []);
+      setBulkMessage(`Preview ready: ${result.rows?.length || 0} products checked. No stock has changed.`);
+    } catch (err) {
+      setBulkMessage(err instanceof Error ? err.message : "Unable to read this stock sheet.");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function confirmBulkStockUpdate() {
+    if (!selectedBranch || bulkRows.length === 0 || bulkBusy) return;
+    const totalUnits = bulkPreview.reduce((total, row) => total + row.quantity_to_add, 0);
+    const branchName = data?.branch.branch_name || "selected branch";
+    const confirmed = window.confirm(
+      `Add stock for ${bulkRows.length} products at ${branchName}?\n\nTotal units to add: ${totalUnits}\n\nExisting stock will be kept and increased. Each product will receive an audit record.`
+    );
+    if (!confirmed) return;
+    try {
+      setBulkBusy(true);
+      setBulkMessage("");
+      const result = await apiFetch<{ updated_count?: number }>(
+        "/api/inventory/bulk-adjust",
+        {
+          method: "POST",
+          body: JSON.stringify({ branch_id: selectedBranch, rows: bulkRows }),
+        }
+      );
+      setBulkRows([]);
+      setBulkPreview([]);
+      setBulkFileName("");
+      setBulkMessage(`Stock updated for ${result.updated_count} products. Audit history has been recorded.`);
+      await Promise.all([loadInventory(selectedBranch), loadAdjustmentHistory(selectedBranch)]);
+    } catch (err) {
+      setBulkMessage(err instanceof Error ? err.message : "Bulk stock update failed.");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  function openAdjustment(item: InventoryItem) {
+    setSelectedItem(item);
+    setAdjustmentType("add");
+    setAdjustmentQuantity("1");
+    setAdjustmentReason("");
+    setAdjustmentMessage("");
+  }
+
+  function closeAdjustment() {
+    if (adjustmentSaving) return;
+    setSelectedItem(null);
+    setAdjustmentMessage("");
+  }
+
+  async function submitAdjustment() {
+    if (!selectedItem || !selectedBranch) {
+      setAdjustmentMessage("Please select a product and branch.");
+      return;
+    }
+
+    const quantity = Number(adjustmentQuantity);
+    const reason = adjustmentReason.trim();
+
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+      setAdjustmentMessage("Quantity must be a positive whole number.");
+      return;
+    }
+
+    if (adjustmentType === "remove" && quantity > selectedItem.quantity) {
+      setAdjustmentMessage(
+        `Available stock is only ${selectedItem.quantity}. You cannot remove more than available stock.`
+      );
+      return;
+    }
+
+    if (!reason) {
+      setAdjustmentMessage("Please enter a reason for this adjustment.");
+      return;
+    }
+
+    if (reason.length > 500) {
+      setAdjustmentMessage("Reason cannot exceed 500 characters.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Confirm stock adjustment?\n\nProduct: ${selectedItem.product_name}\nType: ${adjustmentType.toUpperCase()}\nQuantity: ${quantity}\nCurrent stock: ${selectedItem.quantity}\nReason: ${reason}\n\nThis will update stock and create an audit record.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setAdjustmentSaving(true);
+      setAdjustmentMessage("");
+
+      await apiFetch("/api/inventory/adjust", {
+        method: "POST",
+        body: JSON.stringify({
+          branch_id: selectedBranch,
+          product_id: selectedItem.id,
+          adjustment_type: adjustmentType,
+          quantity,
+          reason,
+        }),
+      });
+
+      setAdjustmentMessage("Stock adjusted successfully.");
+      await Promise.all([
+        loadInventory(selectedBranch),
+        loadAdjustmentHistory(selectedBranch),
+      ]);
+      setSelectedItem(null);
+    } catch (err) {
+      setAdjustmentMessage(
+        err instanceof Error ? err.message : "Stock adjustment failed."
+      );
+    } finally {
+      setAdjustmentSaving(false);
+    }
+  }
+
+  // Open Stock Transfer form
+  function openTransferForm() {
+    setSelectedItem(null);
+    setTransferProductId("");
+    setTransferDestination("");
+    setTransferQuantity("1");
+    setTransferNotes("");
+    setTransferMessage("");
+    setShowTransferForm(true);
+  }
+
+  function closeTransferForm() {
+    if (transferSaving) return;
+    setShowTransferForm(false);
+    setTransferMessage("");
+  }
+
+  // Initiate Stock Transfer
+  async function submitTransfer() {
+    if (!selectedBranch) {
+      setTransferMessage("Please select a source branch.");
+      return;
+    }
+
+    if (!transferDestination) {
+      setTransferMessage("Please select a destination branch.");
+      return;
+    }
+
+    if (transferDestination === selectedBranch) {
+      setTransferMessage("Source and destination branches cannot be same.");
+      return;
+    }
+
+    const product = (data?.inventory || []).find(
+      (item) => item.id === transferProductId
+    );
+
+    if (!product) {
+      setTransferMessage("Please select a product.");
+      return;
+    }
+
+    const quantity = Number(transferQuantity);
+    const notes = transferNotes.trim();
+
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+      setTransferMessage("Quantity must be a positive whole number.");
+      return;
+    }
+
+    if (quantity > product.quantity) {
+      setTransferMessage(
+        `Available stock is only ${product.quantity}. You cannot transfer more than available stock.`
+      );
+      return;
+    }
+
+    if (notes.length > 500) {
+      setTransferMessage("Notes cannot exceed 500 characters.");
+      return;
+    }
+
+    const destination = destinationBranches.find(
+      (branch) => branch.id === transferDestination
+    );
+
+    const confirmed = window.confirm(
+      `Confirm stock transfer?\n\nProduct: ${product.product_name}\nProduct Code: ${product.product_code}\nFrom: ${data?.branch.branch_name || selectedBranch}\nTo: ${destination?.branch_name || transferDestination}\nQuantity: ${quantity}\n\nThis will deduct stock from the source branch and create a pending transfer.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setTransferSaving(true);
+      setTransferMessage("");
+
+      await apiFetch("/api/inventory/transfer/initiate", {
+        method: "POST",
+        body: JSON.stringify({
+          from_branch_id: selectedBranch,
+          to_branch_id: transferDestination,
+          product_id: transferProductId,
+          quantity,
+          notes: notes || null,
+        }),
+      });
+
+      setTransferMessage("Stock transfer initiated successfully.");
+      setShowTransferForm(false);
+
+      await Promise.all([
+        loadInventory(selectedBranch),
+        loadTransfers(),
+      ]);
+    } catch (err) {
+      setTransferMessage(
+        err instanceof Error ? err.message : "Unable to initiate stock transfer."
+      );
+    } finally {
+      setTransferSaving(false);
+    }
+  }
+
+  // Receive a pending transfer
+  async function receiveTransfer(transfer: StockTransfer) {
+    const confirmed = window.confirm(
+      `Confirm receiving this stock transfer?\n\nTransfer: ${transfer.transfer_number}\nFrom: ${transfer.from_branch?.branch_name || "-"}\nTo: ${transfer.to_branch?.branch_name || "-"}\n\nThis will add the transferred quantity to the destination branch stock.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setTransferActionId(transfer.id);
+      setTransferMessage("");
+
+      await apiFetch(`/api/inventory/transfer/${transfer.id}/receive`, {
+        method: "POST",
+      });
+
+      setTransferMessage("Transfer received successfully.");
+
+      await Promise.all([
+        loadTransfers(),
+        selectedBranch ? loadInventory(selectedBranch) : Promise.resolve(),
+      ]);
+    } catch (err) {
+      setTransferMessage(
+        err instanceof Error ? err.message : "Unable to receive transfer."
+      );
+    } finally {
+      setTransferActionId("");
+    }
+  }
+
+  // Cancel a pending transfer
+  async function cancelTransfer(transfer: StockTransfer) {
+    const reason = window.prompt(
+      `Enter cancellation reason for ${transfer.transfer_number}:`
+    );
+
+    if (reason === null) return;
+
+    const trimmedReason = reason.trim();
+
+    if (!trimmedReason) {
+      setTransferMessage("Cancellation reason is required.");
+      return;
+    }
+
+    if (trimmedReason.length > 500) {
+      setTransferMessage("Cancellation reason cannot exceed 500 characters.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Cancel transfer ${transfer.transfer_number}?\n\nThe pending quantity will be returned to the source branch stock.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setTransferActionId(transfer.id);
+      setTransferMessage("");
+
+      await apiFetch(`/api/inventory/transfer/${transfer.id}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ reason: trimmedReason }),
+      });
+
+      setTransferMessage("Transfer cancelled successfully.");
+
+      await Promise.all([
+        loadTransfers(),
+        selectedBranch ? loadInventory(selectedBranch) : Promise.resolve(),
+      ]);
+    } catch (err) {
+      setTransferMessage(
+        err instanceof Error ? err.message : "Unable to cancel transfer."
+      );
+    } finally {
+      setTransferActionId("");
+    }
+  }
+
+  const filteredItems = (data?.inventory || []).filter((item) => {
+    if (lowStockOnly && item.stock_status === "In stock") {
+      return false;
+    }
+
+    const term = search.toLowerCase();
+
+    return (
+      item.product_name.toLowerCase().includes(term) ||
+      item.product_code.toLowerCase().includes(term) ||
+      (item.barcode || "").toLowerCase().includes(term) ||
+      (item.brand || "").toLowerCase().includes(term) ||
+      (item.model || "").toLowerCase().includes(term)
+    );
+  });
+
+  const filteredAdjustmentHistory = adjustmentHistory.filter((item) => {
+    const details = item.details || {};
+    const term = adjustmentHistorySearch.trim().toLowerCase();
+    const type = String(details.adjustment_type || "").toLowerCase();
+
+    const matchesType =
+      adjustmentHistoryType === "all" ||
+      type === adjustmentHistoryType;
+
+    const searchableText = [
+      item.product?.product_name,
+      item.product?.product_code,
+      item.branch?.branch_name,
+      item.branch?.branch_code,
+      details.reason,
+      details.adjustment_type,
+      item.user_name,
+      item.user_id,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+
+    return matchesType && (!term || searchableText.includes(term));
+  });
+
+  const money = (amount: number) =>
+    new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 2,
+    }).format(amount);
+
+  const dateTime = (value: string | null) =>
+    value ? new Date(value).toLocaleString("en-IN") : "-";
+
+  const statusStyle = (status: string) => {
+    const normalized = status.toLowerCase();
+
+    if (normalized === "received") {
+      return { background: "#dcfce7", color: "#166534" };
+    }
+
+    if (normalized === "cancelled") {
+      return { background: "#fee2e2", color: "#991b1b" };
+    }
+
+    return { background: "#fef3c7", color: "#92400e" };
+  };
+
+  return (
+    <div style={{ padding: "20px", width: "100%" }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "12px",
+          marginBottom: "20px",
+        }}
+      >
+        <div>
+          <h1 style={{ margin: 0 }}>Inventory & Stock</h1>
+          <p
+            style={{
+              color: "#526277",
+              marginTop: "16px",
+              fontSize: "14px",
+              lineHeight: "20px",
+            }}
+          >
+            {data
+              ? `${data.branch.branch_name} (${data.branch.branch_code})`
+              : "Branch-wise stock overview"}
+          </p>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "10px",
+          }}
+        >
+          <select
+            value={selectedBranch}
+            onChange={(event) => handleBranchChange(event.target.value)}
+            disabled={loading || branches.length === 0}
+            style={{
+              padding: "10px 12px",
+              border: "1px solid #cbd5e1",
+              borderRadius: "8px",
+              background: "#ffffff",
+              minWidth: "190px",
+              cursor: loading ? "not-allowed" : "pointer",
+            }}
+          >
+            {branches.length === 0 && (
+              <option value="">No branches available</option>
+            )}
+            {branches.map((branch) => (
+              <option key={branch.id} value={branch.id}>
+                {branch.branch_name} ({branch.branch_code})
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (selectedBranch) loadInventory(selectedBranch);
+            }}
+            disabled={loading || !selectedBranch}
+            style={{
+              padding: "10px 16px",
+              border: "1px solid #cbd5e1",
+              borderRadius: "8px",
+              background: "#ffffff",
+              cursor: loading ? "not-allowed" : "pointer",
+            }}
+          >
+            {loading ? "Loading..." : "Refresh"}
+          </button>
+
+          <button
+            type="button"
+            onClick={openTransferForm}
+            disabled={loading || !selectedBranch || transferSaving}
+            style={{
+              padding: "10px 16px",
+              border: "1px solid #1d4ed8",
+              borderRadius: "8px",
+              background: "#1d4ed8",
+              color: "#ffffff",
+              cursor: "pointer",
+            }}
+          >
+            Transfer Stock
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div
+          style={{
+            padding: "12px",
+            marginBottom: "16px",
+            borderRadius: "8px",
+            background: "#fee2e2",
+            color: "#991b1b",
+          }}
+        >
+          {error}
+        </div>
+      )}
+
+      {adjustmentMessage && !selectedItem && (
+        <div
+          role="status"
+          style={{
+            padding: "12px",
+            marginBottom: "16px",
+            borderRadius: "8px",
+            background: "#dcfce7",
+            color: "#166534",
+          }}
+        >
+          {adjustmentMessage}
+        </div>
+      )}
+
+      {transferMessage && !showTransferForm && (
+        <div
+          role="status"
+          style={{
+            padding: "12px",
+            marginBottom: "16px",
+            borderRadius: "8px",
+            background: "#eff6ff",
+            color: "#1e40af",
+          }}
+        >
+          {transferMessage}
+        </div>
+      )}
+
+      {loading && !data ? (
+        <p>Loading inventory...</p>
+      ) : data ? (
+        <>
+          {/* Inventory Summary */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+              gap: "12px",
+              marginBottom: "20px",
+            }}
+          >
+            {[
+              ["Total Products", data.summary.total_products],
+              ["Total Stock Units", data.summary.total_units],
+              ["Low Stock", data.summary.low_stock_products],
+              ["Out of Stock", data.summary.out_of_stock_products],
+            ].map(([label, value]) => (
+              <div
+                key={label}
+                style={{
+                  padding: "16px",
+                  border: "1px solid #e2e8f0",
+                  borderRadius: "10px",
+                  background: "#ffffff",
+                }}
+              >
+                <p style={{ color: "#64748b", margin: "0 0 8px" }}>
+                  {label}
+                </p>
+                <h2 style={{ margin: 0 }}>{value}</h2>
+              </div>
+            ))}
+          </div>
+
+          {/* Stock Transfer Form */}
+          <StockTransferModal
+            show={showTransferForm}
+            sourceBranch={data.branch}
+            selectedBranch={selectedBranch}
+            destinationBranches={destinationBranches}
+            inventory={data.inventory || []}
+            transferDestination={transferDestination}
+            transferProductId={transferProductId}
+            transferQuantity={transferQuantity}
+            transferNotes={transferNotes}
+            transferMessage={transferMessage}
+            transferSaving={transferSaving}
+            transferLoading={transferLoading}
+            onDestinationChange={setTransferDestination}
+            onProductChange={setTransferProductId}
+            onQuantityChange={setTransferQuantity}
+            onNotesChange={setTransferNotes}
+            onSubmit={submitTransfer}
+            onClose={closeTransferForm}
+          />
+
+          <BulkStockSection
+            hasInventoryData={Boolean(data)}
+            selectedBranch={selectedBranch}
+            bulkBusy={bulkBusy}
+            bulkFileName={bulkFileName}
+            bulkMessage={bulkMessage}
+            bulkPreview={bulkPreview}
+            onDownloadTemplate={downloadTemplate}
+            onSelectFile={(file) => void previewStockFile(file)}
+            onClearPreview={() => {
+              setBulkRows([]);
+              setBulkPreview([]);
+              setBulkFileName("");
+              setBulkMessage("Upload cancelled. No stock has changed.");
+            }}
+            onConfirmUpdate={() => void confirmBulkStockUpdate()}
+          />
+
+          <StockAdjustmentModal
+            selectedItem={selectedItem}
+            adjustmentType={adjustmentType}
+            adjustmentQuantity={adjustmentQuantity}
+            adjustmentReason={adjustmentReason}
+            adjustmentSaving={adjustmentSaving}
+            adjustmentMessage={adjustmentMessage}
+            onTypeChange={setAdjustmentType}
+            onQuantityChange={setAdjustmentQuantity}
+            onReasonChange={setAdjustmentReason}
+            onSubmit={submitAdjustment}
+            onClose={closeAdjustment}
+          />
+
+          {(data.summary.low_stock_products > 0 || data.summary.out_of_stock_products > 0) && (
+            <div
+              role="status"
+              style={{
+                padding: "12px 14px",
+                marginBottom: "16px",
+                border: "1px solid #f59e0b",
+                borderRadius: "8px",
+                background: "#fffbeb",
+                color: "#92400e",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "10px",
+              }}
+            >
+              <span>
+                <strong>Low Stock Alert:</strong>{" "}
+                {data.summary.out_of_stock_products} out of stock and{" "}
+                {data.summary.low_stock_products} low stock in{" "}
+                {data.branch.branch_name}.
+              </span>
+              <button
+                type="button"
+                onClick={() => setLowStockOnly((prev) => !prev)}
+                style={{
+                  padding: "7px 12px",
+                  border: "1px solid #d97706",
+                  borderRadius: "6px",
+                  background: lowStockOnly ? "#d97706" : "#ffffff",
+                  color: lowStockOnly ? "#ffffff" : "#92400e",
+                  cursor: "pointer",
+                  fontWeight: 600,
+                }}
+              >
+                {lowStockOnly ? "Showing Low/Out of Stock" : "Show Low/Out of Stock Only"}
+              </button>
+            </div>
+          )}
+
+          {/* Inventory Search */}
+          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "16px" }}>
+            <input
+              type="text"
+              placeholder="Search product, code, barcode, brand..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              style={{
+                flex: "1 1 260px",
+                boxSizing: "border-box",
+                padding: "12px",
+                border: "1px solid #cbd5e1",
+                borderRadius: "8px",
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => setLowStockOnly((prev) => !prev)}
+              style={{
+                padding: "10px 14px",
+                border: "1px solid #cbd5e1",
+                borderRadius: "8px",
+                background: lowStockOnly ? "#fef3c7" : "#ffffff",
+                color: lowStockOnly ? "#92400e" : "#172033",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              {lowStockOnly ? "Show All Stock" : "Low Stock Only"}
+            </button>
+          </div>
+
+          {/* Inventory Table */}
+          <div
+            style={{
+              overflowX: "auto",
+              border: "1px solid #e2e8f0",
+              borderRadius: "10px",
+              background: "#ffffff",
+            }}
+          >
+            <table
+              style={{
+                width: "100%",
+                borderCollapse: "collapse",
+                minWidth: "950px",
+              }}
+            >
+              <thead>
+                <tr style={{ background: "#f1f5f9", textAlign: "left" }}>
+                  {[
+                    "Product",
+                    "Product Code",
+                    "Barcode",
+                    "Brand / Model",
+                    "Selling Price",
+                    "Quantity",
+                    "Low Stock At",
+                    "Status",
+                    "Action",
+                  ].map((heading) => (
+                    <th
+                      key={heading}
+                      style={{ padding: "12px", whiteSpace: "nowrap" }}
+                    >
+                      {heading}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+
+              <tbody>
+                {filteredItems.map((item) => (
+                  <tr key={item.id} style={{ borderTop: "1px solid #e2e8f0" }}>
+                    <td style={{ padding: "12px" }}>
+                      <strong>{item.product_name}</strong>
+                    </td>
+                    <td style={{ padding: "12px" }}>{item.product_code}</td>
+                    <td style={{ padding: "12px" }}>{item.barcode || "-"}</td>
+                    <td style={{ padding: "12px" }}>
+                      {[item.brand, item.model].filter(Boolean).join(" / ") || "-"}
+                    </td>
+                    <td style={{ padding: "12px" }}>
+                      {money(item.selling_price)}
+                    </td>
+                    <td style={{ padding: "12px" }}>
+                      <strong>{item.quantity}</strong>
+                    </td>
+                    <td style={{ padding: "12px" }}>{item.low_stock_level}</td>
+                    <td style={{ padding: "12px" }}>
+                      <span
+                        style={{
+                          display: "inline-block",
+                          padding: "5px 9px",
+                          borderRadius: "20px",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          background:
+                            item.stock_status === "In stock"
+                              ? "#dcfce7"
+                              : item.stock_status === "Low stock"
+                                ? "#fef3c7"
+                                : "#fee2e2",
+                          color:
+                            item.stock_status === "In stock"
+                              ? "#166534"
+                              : item.stock_status === "Low stock"
+                                ? "#92400e"
+                                : "#991b1b",
+                        }}
+                      >
+                        {item.stock_status}
+                      </span>
+                    </td>
+                    <td style={{ padding: "12px" }}>
+                      <button
+                        type="button"
+                        onClick={() => openAdjustment(item)}
+                        disabled={adjustmentSaving || transferSaving}
+                        style={{
+                          padding: "8px 11px",
+                          border: "1px solid #cbd5e1",
+                          borderRadius: "7px",
+                          background: "#ffffff",
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        Adjust Stock
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+
+                {filteredItems.length === 0 && (
+                  <tr>
+                    <td colSpan={9} style={{ padding: "24px", textAlign: "center" }}>
+                      No inventory products found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <StockTransferHistory
+            transfers={transfers}
+            branches={branches}
+            transferLoading={transferLoading}
+            transferActionId={transferActionId}
+            dateTime={dateTime}
+            statusStyle={statusStyle}
+            onRefresh={() => void loadTransfers()}
+            onReceive={receiveTransfer}
+            onCancel={cancelTransfer}
+          />
+
+          {/* Stock Adjustment History */}
+          <div style={{ marginTop: "28px" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "10px",
+                marginBottom: "14px",
+              }}
+            >
+              <div>
+                <h2 style={{ margin: 0 }}>Stock Adjustment History</h2>
+                <p
+                  style={{
+                    margin: "6px 0 0",
+                    color: "#64748b",
+                    fontSize: "13px",
+                  }}
+                >
+                  View stock additions and removals, including the reason and
+                  previous and updated quantities.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedBranch) loadAdjustmentHistory(selectedBranch);
+                }}
+                disabled={adjustmentHistoryLoading || !selectedBranch}
+                style={{
+                  padding: "9px 14px",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "7px",
+                  background: "#ffffff",
+                  cursor: adjustmentHistoryLoading ? "not-allowed" : "pointer",
+                }}
+              >
+                {adjustmentHistoryLoading ? "Loading..." : "Refresh History"}
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                gap: "10px",
+                flexWrap: "wrap",
+                marginBottom: "12px",
+              }}
+            >
+              <input
+                type="text"
+                value={adjustmentHistorySearch}
+                onChange={(event) =>
+                  setAdjustmentHistorySearch(event.target.value)
+                }
+                placeholder="Search product, code, reason, branch or user name/ID..."
+                style={{
+                  flex: "1 1 260px",
+                  minWidth: "220px",
+                  padding: "10px 12px",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "7px",
+                  boxSizing: "border-box",
+                }}
+              />
+
+              <select
+                value={adjustmentHistoryType}
+                onChange={(event) =>
+                  setAdjustmentHistoryType(event.target.value)
+                }
+                style={{
+                  minWidth: "150px",
+                  padding: "10px 12px",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "7px",
+                  background: "#ffffff",
+                }}
+              >
+                <option value="all">All Adjustments</option>
+                <option value="add">Add Stock</option>
+                <option value="remove">Remove Stock</option>
+              </select>
+            </div>
+
+            {adjustmentHistoryError && (
+              <div
+                role="alert"
+                style={{
+                  padding: "12px",
+                  marginBottom: "12px",
+                  borderRadius: "8px",
+                  background: "#fee2e2",
+                  color: "#991b1b",
+                }}
+              >
+                {adjustmentHistoryError}
+              </div>
+            )}
+
+            <div
+              style={{
+                display: "flex",
+                gap: "12px",
+                flexWrap: "wrap",
+                marginBottom: "12px",
+                color: "#475569",
+                fontSize: "13px",
+              }}
+            >
+              <span>
+                Total records: <strong>{adjustmentHistory.length}</strong>
+              </span>
+              <span>
+                Showing: <strong>{filteredAdjustmentHistory.length}</strong>
+              </span>
+              <span>Latest 200 records</span>
+            </div>
+
+            {adjustmentHistoryLoading && adjustmentHistory.length === 0 ? (
+              <p>Loading stock adjustment history...</p>
+            ) : (
+              <div
+                style={{
+                  overflowX: "auto",
+                  border: "1px solid #e2e8f0",
+                  borderRadius: "10px",
+                  background: "#ffffff",
+                }}
+              >
+                <table
+                  style={{
+                    width: "100%",
+                    borderCollapse: "collapse",
+                    minWidth: "1150px",
+                  }}
+                >
+                  <thead>
+                    <tr style={{ background: "#f1f5f9", textAlign: "left" }}>
+                      {[
+                        "Date & Time",
+                        "Branch",
+                        "Product",
+                        "Product Code",
+                        "Type",
+                        "Changed",
+                        "Old Stock",
+                        "New Stock",
+                        "Reason",
+                        "Adjusted By",
+                      ].map((heading) => (
+                        <th
+                          key={heading}
+                          style={{
+                            padding: "12px",
+                            whiteSpace: "nowrap",
+                            fontSize: "13px",
+                          }}
+                        >
+                          {heading}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {filteredAdjustmentHistory.map((item) => {
+                      const details = item.details || {};
+                      const type = String(
+                        details.adjustment_type || ""
+                      ).toLowerCase();
+
+                      const isAdd = type === "add";
+
+                      return (
+                        <tr
+                          key={item.id}
+                          style={{ borderTop: "1px solid #e2e8f0" }}
+                        >
+                          <td
+                            style={{
+                              padding: "12px",
+                              whiteSpace: "nowrap",
+                              fontSize: "13px",
+                            }}
+                          >
+                            {dateTime(item.created_at)}
+                          </td>
+
+                          <td style={{ padding: "12px" }}>
+                            {item.branch
+                              ? `${item.branch.branch_name} (${item.branch.branch_code})`
+                              : "-"}
+                          </td>
+
+                          <td style={{ padding: "12px" }}>
+                            <strong>
+                              {item.product?.product_name ||
+                                "Product unavailable"}
+                            </strong>
+                            {(item.product?.brand || item.product?.model) && (
+                              <div
+                                style={{
+                                  color: "#64748b",
+                                  fontSize: "12px",
+                                }}
+                              >
+                                {[item.product.brand, item.product.model]
+                                  .filter(Boolean)
+                                  .join(" / ")}
+                              </div>
+                            )}
+                          </td>
+
+                          <td style={{ padding: "12px" }}>
+                            {item.product?.product_code || "-"}
+                          </td>
+
+                          <td style={{ padding: "12px" }}>
+                            <span
+                              style={{
+                                display: "inline-block",
+                                padding: "5px 9px",
+                                borderRadius: "20px",
+                                fontSize: "12px",
+                                fontWeight: 600,
+                                background: isAdd ? "#dcfce7" : "#fee2e2",
+                                color: isAdd ? "#166534" : "#991b1b",
+                              }}
+                            >
+                              {type ? type.toUpperCase() : "-"}
+                            </span>
+                          </td>
+
+                          <td style={{ padding: "12px", fontWeight: 600 }}>
+                            {details.quantity_changed ?? "-"}
+                          </td>
+
+                          <td style={{ padding: "12px" }}>
+                            {details.old_quantity ?? "-"}
+                          </td>
+
+                          <td style={{ padding: "12px" }}>
+                            {details.new_quantity ?? "-"}
+                          </td>
+
+                          <td
+                            style={{
+                              padding: "12px",
+                              minWidth: "180px",
+                              whiteSpace: "normal",
+                            }}
+                          >
+                            {details.reason || "-"}
+                          </td>
+
+                          <td
+                            style={{
+                              padding: "12px",
+                              fontSize: "12px",
+                              color: "#64748b",
+                              maxWidth: "180px",
+                              overflowWrap: "anywhere",
+                            }}
+                          >
+                            <div>
+                              <strong>{item.user_name || "Unknown user"}</strong>
+                              {item.user_id && (
+                                <div
+                                  style={{
+                                    marginTop: "4px",
+                                    fontSize: "11px",
+                                    color: "#94a3b8",
+                                    overflowWrap: "anywhere",
+                                  }}
+                                >
+                                  {item.user_id}
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+
+                    {!adjustmentHistoryLoading &&
+                      !adjustmentHistoryError &&
+                      filteredAdjustmentHistory.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={10}
+                            style={{
+                              padding: "24px",
+                              textAlign: "center",
+                              color: "#64748b",
+                            }}
+                          >
+                            {adjustmentHistory.length === 0
+                              ? "No stock adjustment history found for this branch."
+                              : "No records match your search or filter."}
+                          </td>
+                        </tr>
+                      )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+export default Inventory;

@@ -1,0 +1,1873 @@
+{
+  "views": [
+    {
+      "name": "staff_sales_summary",
+      "definition": " SELECT s.branch_id,\n    b.branch_name,\n    s.created_by AS staff_user_id,\n    p.full_name AS staff_name,\n    p.role AS staff_role,\n    date_trunc('month'::text, s.created_at)::date AS sales_month,\n    count(*) FILTER (WHERE s.status::text = 'completed'::text) AS total_bills,\n    COALESCE(sum(s.grand_total) FILTER (WHERE s.status::text = 'completed'::text), 0::numeric) AS total_sales,\n    COALESCE(sum(s.discount_amount) FILTER (WHERE s.status::text = 'completed'::text), 0::numeric) AS total_discount,\n    count(*) FILTER (WHERE s.status::text = 'cancelled'::text) AS cancelled_bills\n   FROM sales s\n     LEFT JOIN branches b ON b.id = s.branch_id\n     LEFT JOIN profiles p ON p.id = s.created_by\n  WHERE current_user_role() = ANY (ARRAY['owner'::text, 'admin'::text])\n  GROUP BY s.branch_id, b.branch_name, s.created_by, p.full_name, p.role, (date_trunc('month'::text, s.created_at)::date);"
+    }
+  ],
+  "tables": [
+    {
+      "name": "audit_logs",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "branch_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 2,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 3,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "action",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 4,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "table_name",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 5,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "record_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 6,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "details",
+          "type": "jsonb",
+          "default": null,
+          "ordinal": 7,
+          "nullable": true,
+          "udt_name": "jsonb"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "ordinal": 8,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        }
+      ]
+    },
+    {
+      "name": "branch_invoice_sequences",
+      "columns": [
+        {
+          "name": "branch_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "last_number",
+          "type": "bigint",
+          "default": "0",
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "int8"
+        }
+      ]
+    },
+    {
+      "name": "branch_stock",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "branch_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "product_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 3,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "quantity",
+          "type": "integer",
+          "default": "0",
+          "ordinal": 4,
+          "nullable": false,
+          "udt_name": "int4"
+        },
+        {
+          "name": "low_stock_level",
+          "type": "integer",
+          "default": "5",
+          "ordinal": 5,
+          "nullable": false,
+          "udt_name": "int4"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "ordinal": 6,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        }
+      ]
+    },
+    {
+      "name": "branches",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "branch_code",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "branch_name",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 3,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "address",
+          "type": "text",
+          "default": null,
+          "ordinal": 4,
+          "nullable": true,
+          "udt_name": "text"
+        },
+        {
+          "name": "phone",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 5,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "gst_number",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 6,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "default": "true",
+          "ordinal": 7,
+          "nullable": true,
+          "udt_name": "bool"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "ordinal": 8,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        },
+        {
+          "name": "logo_url",
+          "type": "text",
+          "default": null,
+          "ordinal": 9,
+          "nullable": true,
+          "udt_name": "text"
+        },
+        {
+          "name": "social_media",
+          "type": "jsonb",
+          "default": null,
+          "ordinal": 10,
+          "nullable": true,
+          "udt_name": "jsonb"
+        },
+        {
+          "name": "invoice_settings",
+          "type": "jsonb",
+          "default": "'{\"title\": \"Retail Invoice\", \"footer\": \"Thank you for shopping with us!\", \"subtitle\": \"Mobile Accessories Store\", \"show_logo\": true, \"paper_size\": \"A5\", \"show_gst_number\": true, \"show_warranty_serial\": true}'::jsonb",
+          "ordinal": 11,
+          "nullable": false,
+          "udt_name": "jsonb"
+        }
+      ]
+    },
+    {
+      "name": "categories",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "category_name",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "default": "true",
+          "ordinal": 3,
+          "nullable": true,
+          "udt_name": "bool"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "ordinal": 4,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        }
+      ]
+    },
+    {
+      "name": "customers",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "mobile",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "customer_name",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 3,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "alternate_mobile",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 4,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "address",
+          "type": "text",
+          "default": null,
+          "ordinal": 5,
+          "nullable": true,
+          "udt_name": "text"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "ordinal": 6,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "default": "true",
+          "ordinal": 7,
+          "nullable": false,
+          "udt_name": "bool"
+        }
+      ]
+    },
+    {
+      "name": "expense_categories",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "category_name",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "default": "true",
+          "ordinal": 3,
+          "nullable": true,
+          "udt_name": "bool"
+        }
+      ]
+    },
+    {
+      "name": "expenses",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "branch_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "category_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 3,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "expense_title",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 4,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "amount",
+          "type": "numeric",
+          "default": null,
+          "ordinal": 5,
+          "nullable": false,
+          "udt_name": "numeric"
+        },
+        {
+          "name": "expense_date",
+          "type": "date",
+          "default": "CURRENT_DATE",
+          "ordinal": 6,
+          "nullable": false,
+          "udt_name": "date"
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "default": null,
+          "ordinal": 7,
+          "nullable": true,
+          "udt_name": "text"
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 8,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "ordinal": 9,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        }
+      ]
+    },
+    {
+      "name": "products",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "product_code",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "barcode",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 3,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "product_name",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 4,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "brand",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 5,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "model",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 6,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "category_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 7,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "selling_price",
+          "type": "numeric",
+          "default": "0",
+          "ordinal": 8,
+          "nullable": false,
+          "udt_name": "numeric"
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "default": "true",
+          "ordinal": 9,
+          "nullable": true,
+          "udt_name": "bool"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "ordinal": 10,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        }
+      ]
+    },
+    {
+      "name": "profiles",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "full_name",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "role",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 3,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "branch_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 4,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "default": "true",
+          "ordinal": 5,
+          "nullable": true,
+          "udt_name": "bool"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "ordinal": 6,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        },
+        {
+          "name": "mobile_number",
+          "type": "text",
+          "default": null,
+          "ordinal": 7,
+          "nullable": true,
+          "udt_name": "text"
+        }
+      ]
+    },
+    {
+      "name": "purchase_items",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "purchase_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "product_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 3,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "quantity",
+          "type": "integer",
+          "default": null,
+          "ordinal": 4,
+          "nullable": false,
+          "udt_name": "int4"
+        },
+        {
+          "name": "purchase_price",
+          "type": "numeric",
+          "default": null,
+          "ordinal": 5,
+          "nullable": false,
+          "udt_name": "numeric"
+        },
+        {
+          "name": "total_cost",
+          "type": "numeric",
+          "default": null,
+          "ordinal": 6,
+          "nullable": false,
+          "udt_name": "numeric"
+        }
+      ]
+    },
+    {
+      "name": "purchases",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "purchase_number",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "branch_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 3,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "supplier_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 4,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "purchase_date",
+          "type": "date",
+          "default": "CURRENT_DATE",
+          "ordinal": 5,
+          "nullable": false,
+          "udt_name": "date"
+        },
+        {
+          "name": "total_amount",
+          "type": "numeric",
+          "default": "0",
+          "ordinal": 6,
+          "nullable": false,
+          "udt_name": "numeric"
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "default": null,
+          "ordinal": 7,
+          "nullable": true,
+          "udt_name": "text"
+        },
+        {
+          "name": "status",
+          "type": "character varying",
+          "default": "'received'::character varying",
+          "ordinal": 8,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 9,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "ordinal": 10,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        },
+        {
+          "name": "supplier_name",
+          "type": "text",
+          "default": null,
+          "ordinal": 11,
+          "nullable": true,
+          "udt_name": "text"
+        }
+      ]
+    },
+    {
+      "name": "sale_items",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "sale_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "product_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 3,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "quantity",
+          "type": "integer",
+          "default": null,
+          "ordinal": 4,
+          "nullable": false,
+          "udt_name": "int4"
+        },
+        {
+          "name": "selling_price",
+          "type": "numeric",
+          "default": null,
+          "ordinal": 5,
+          "nullable": false,
+          "udt_name": "numeric"
+        },
+        {
+          "name": "warranty_enabled",
+          "type": "boolean",
+          "default": "false",
+          "ordinal": 6,
+          "nullable": false,
+          "udt_name": "bool"
+        },
+        {
+          "name": "serial_number",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 7,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "line_total",
+          "type": "numeric",
+          "default": null,
+          "ordinal": 8,
+          "nullable": false,
+          "udt_name": "numeric"
+        },
+        {
+          "name": "serial_numbers",
+          "type": "jsonb",
+          "default": "'[]'::jsonb",
+          "ordinal": 9,
+          "nullable": true,
+          "udt_name": "jsonb"
+        }
+      ]
+    },
+    {
+      "name": "sales",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "invoice_number",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "branch_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 3,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "customer_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 4,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "invoice_date",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "ordinal": 5,
+          "nullable": false,
+          "udt_name": "timestamptz"
+        },
+        {
+          "name": "subtotal",
+          "type": "numeric",
+          "default": "0",
+          "ordinal": 6,
+          "nullable": false,
+          "udt_name": "numeric"
+        },
+        {
+          "name": "discount_type",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 7,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "discount_value",
+          "type": "numeric",
+          "default": "0",
+          "ordinal": 8,
+          "nullable": false,
+          "udt_name": "numeric"
+        },
+        {
+          "name": "discount_amount",
+          "type": "numeric",
+          "default": "0",
+          "ordinal": 9,
+          "nullable": false,
+          "udt_name": "numeric"
+        },
+        {
+          "name": "gst_enabled",
+          "type": "boolean",
+          "default": "false",
+          "ordinal": 10,
+          "nullable": false,
+          "udt_name": "bool"
+        },
+        {
+          "name": "gst_amount",
+          "type": "numeric",
+          "default": "0",
+          "ordinal": 11,
+          "nullable": false,
+          "udt_name": "numeric"
+        },
+        {
+          "name": "grand_total",
+          "type": "numeric",
+          "default": "0",
+          "ordinal": 12,
+          "nullable": false,
+          "udt_name": "numeric"
+        },
+        {
+          "name": "status",
+          "type": "character varying",
+          "default": "'completed'::character varying",
+          "ordinal": 13,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 14,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "ordinal": 15,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        },
+        {
+          "name": "customer_name",
+          "type": "text",
+          "default": null,
+          "ordinal": 16,
+          "nullable": true,
+          "udt_name": "text"
+        },
+        {
+          "name": "customer_mobile",
+          "type": "text",
+          "default": null,
+          "ordinal": 17,
+          "nullable": true,
+          "udt_name": "text"
+        },
+        {
+          "name": "payment_method",
+          "type": "text",
+          "default": null,
+          "ordinal": 18,
+          "nullable": true,
+          "udt_name": "text"
+        },
+        {
+          "name": "cancelled_by",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 19,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "cancelled_at",
+          "type": "timestamp with time zone",
+          "default": null,
+          "ordinal": 20,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        },
+        {
+          "name": "cancellation_reason",
+          "type": "text",
+          "default": null,
+          "ordinal": 21,
+          "nullable": true,
+          "udt_name": "text"
+        }
+      ]
+    },
+    {
+      "name": "staff_sales_summary",
+      "columns": [
+        {
+          "name": "branch_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 1,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "branch_name",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 2,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "staff_user_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 3,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "staff_name",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 4,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "staff_role",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 5,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "sales_month",
+          "type": "date",
+          "default": null,
+          "ordinal": 6,
+          "nullable": true,
+          "udt_name": "date"
+        },
+        {
+          "name": "total_bills",
+          "type": "bigint",
+          "default": null,
+          "ordinal": 7,
+          "nullable": true,
+          "udt_name": "int8"
+        },
+        {
+          "name": "total_sales",
+          "type": "numeric",
+          "default": null,
+          "ordinal": 8,
+          "nullable": true,
+          "udt_name": "numeric"
+        },
+        {
+          "name": "total_discount",
+          "type": "numeric",
+          "default": null,
+          "ordinal": 9,
+          "nullable": true,
+          "udt_name": "numeric"
+        },
+        {
+          "name": "cancelled_bills",
+          "type": "bigint",
+          "default": null,
+          "ordinal": 10,
+          "nullable": true,
+          "udt_name": "int8"
+        }
+      ]
+    },
+    {
+      "name": "stock_transfer_items",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "transfer_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "product_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 3,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "quantity",
+          "type": "integer",
+          "default": null,
+          "ordinal": 4,
+          "nullable": false,
+          "udt_name": "int4"
+        }
+      ]
+    },
+    {
+      "name": "stock_transfers",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "transfer_number",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "from_branch_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 3,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "to_branch_id",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 4,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "status",
+          "type": "character varying",
+          "default": "'pending'::character varying",
+          "ordinal": 5,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "initiated_by",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 6,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "received_by",
+          "type": "uuid",
+          "default": null,
+          "ordinal": 7,
+          "nullable": true,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "initiated_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "ordinal": 8,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        },
+        {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "default": null,
+          "ordinal": 9,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "default": null,
+          "ordinal": 10,
+          "nullable": true,
+          "udt_name": "text"
+        }
+      ]
+    },
+    {
+      "name": "suppliers",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "ordinal": 1,
+          "nullable": false,
+          "udt_name": "uuid"
+        },
+        {
+          "name": "supplier_name",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 2,
+          "nullable": false,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "contact_person",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 3,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "phone",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 4,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "alternate_phone",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 5,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "address",
+          "type": "text",
+          "default": null,
+          "ordinal": 6,
+          "nullable": true,
+          "udt_name": "text"
+        },
+        {
+          "name": "gst_number",
+          "type": "character varying",
+          "default": null,
+          "ordinal": 7,
+          "nullable": true,
+          "udt_name": "varchar"
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "default": "true",
+          "ordinal": 8,
+          "nullable": true,
+          "udt_name": "bool"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "ordinal": 9,
+          "nullable": true,
+          "udt_name": "timestamptz"
+        }
+      ]
+    }
+  ],
+  "policies": [
+    {
+      "name": "Owner admin audit visibility",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "audit_logs",
+      "using": "(( SELECT current_user_role() AS current_user_role) = ANY (ARRAY['owner'::text, 'admin'::text]))",
+      "command": "SELECT"
+    },
+    {
+      "name": "Branch stock visibility",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "branch_stock",
+      "using": "((( SELECT current_user_role() AS current_user_role) = ANY (ARRAY['owner'::text, 'admin'::text])) OR (branch_id = ( SELECT current_user_branch_id() AS current_user_branch_id)))",
+      "command": "SELECT"
+    },
+    {
+      "name": "Branch access policy",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "branches",
+      "using": "((( SELECT current_user_role() AS current_user_role) = ANY (ARRAY['owner'::text, 'admin'::text])) OR (id = ( SELECT current_user_branch_id() AS current_user_branch_id)))",
+      "command": "SELECT"
+    },
+    {
+      "name": "Authenticated users can view categories",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "categories",
+      "using": "(( SELECT current_user_role() AS current_user_role) IS NOT NULL)",
+      "command": "SELECT"
+    },
+    {
+      "name": "Owner and Admin can view customers",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "customers",
+      "using": "(EXISTS ( SELECT 1\n   FROM profiles\n  WHERE ((profiles.id = auth.uid()) AND (profiles.is_active = true) AND ((profiles.role)::text = ANY ((ARRAY['owner'::character varying, 'admin'::character varying])::text[])))))",
+      "command": "SELECT"
+    },
+    {
+      "name": "Branch expense visibility",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "expenses",
+      "using": "((( SELECT current_user_role() AS current_user_role) = ANY (ARRAY['owner'::text, 'admin'::text])) OR (branch_id = ( SELECT current_user_branch_id() AS current_user_branch_id)))",
+      "command": "SELECT"
+    },
+    {
+      "name": "Authenticated users can view products",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "products",
+      "using": "(( SELECT current_user_role() AS current_user_role) IS NOT NULL)",
+      "command": "SELECT"
+    },
+    {
+      "name": "Profile access policy",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "profiles",
+      "using": "(((id = ( SELECT auth.uid() AS uid)) AND (is_active = true)) OR (( SELECT current_user_role() AS current_user_role) = ANY (ARRAY['owner'::text, 'admin'::text])))",
+      "command": "SELECT"
+    },
+    {
+      "name": "Owner admin can view purchase items",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "purchase_items",
+      "using": "(( SELECT current_user_role() AS current_user_role) = ANY (ARRAY['owner'::text, 'admin'::text]))",
+      "command": "SELECT"
+    },
+    {
+      "name": "Owner admin can view purchases",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "purchases",
+      "using": "(( SELECT current_user_role() AS current_user_role) = ANY (ARRAY['owner'::text, 'admin'::text]))",
+      "command": "SELECT"
+    },
+    {
+      "name": "Branch sale items visibility",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "sale_items",
+      "using": "(EXISTS ( SELECT 1\n   FROM sales s\n  WHERE ((s.id = sale_items.sale_id) AND ((( SELECT current_user_role() AS current_user_role) = ANY (ARRAY['owner'::text, 'admin'::text])) OR (s.branch_id = ( SELECT current_user_branch_id() AS current_user_branch_id))))))",
+      "command": "SELECT"
+    },
+    {
+      "name": "Branch sales visibility",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "sales",
+      "using": "((( SELECT current_user_role() AS current_user_role) = ANY (ARRAY['owner'::text, 'admin'::text])) OR (branch_id = ( SELECT current_user_branch_id() AS current_user_branch_id)))",
+      "command": "SELECT"
+    },
+    {
+      "name": "Transfer item visibility",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "stock_transfer_items",
+      "using": "(EXISTS ( SELECT 1\n   FROM stock_transfers t\n  WHERE ((t.id = stock_transfer_items.transfer_id) AND ((( SELECT current_user_role() AS current_user_role) = ANY (ARRAY['owner'::text, 'admin'::text])) OR (t.from_branch_id = ( SELECT current_user_branch_id() AS current_user_branch_id)) OR (t.to_branch_id = ( SELECT current_user_branch_id() AS current_user_branch_id))))))",
+      "command": "SELECT"
+    },
+    {
+      "name": "Branch transfer visibility",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "stock_transfers",
+      "using": "((( SELECT current_user_role() AS current_user_role) = ANY (ARRAY['owner'::text, 'admin'::text])) OR (from_branch_id = ( SELECT current_user_branch_id() AS current_user_branch_id)) OR (to_branch_id = ( SELECT current_user_branch_id() AS current_user_branch_id)))",
+      "command": "SELECT"
+    },
+    {
+      "name": "Owner admin can view suppliers",
+      "check": null,
+      "roles": [
+        "authenticated"
+      ],
+      "table": "suppliers",
+      "using": "(( SELECT current_user_role() AS current_user_role) = ANY (ARRAY['owner'::text, 'admin'::text]))",
+      "command": "SELECT"
+    }
+  ],
+  "triggers": [
+    {
+      "name": "trg_validate_sale_item_serial_numbers",
+      "event": "INSERT",
+      "table": "sale_items",
+      "timing": "BEFORE",
+      "definition": "EXECUTE FUNCTION validate_sale_item_serial_numbers()"
+    },
+    {
+      "name": "trg_validate_sale_item_serial_numbers",
+      "event": "UPDATE",
+      "table": "sale_items",
+      "timing": "BEFORE",
+      "definition": "EXECUTE FUNCTION validate_sale_item_serial_numbers()"
+    },
+    {
+      "name": "trg_generate_branch_invoice_number",
+      "event": "INSERT",
+      "table": "sales",
+      "timing": "BEFORE",
+      "definition": "EXECUTE FUNCTION generate_branch_invoice_number()"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "audit_logs_branch_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "audit_logs",
+      "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id)"
+    },
+    {
+      "name": "audit_logs_user_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "audit_logs",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id)"
+    },
+    {
+      "name": "audit_logs_pkey",
+      "type": "PRIMARY KEY",
+      "table": "audit_logs",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "branch_invoice_sequences_last_number_check",
+      "type": "CHECK",
+      "table": "branch_invoice_sequences",
+      "definition": "CHECK ((last_number >= 0))"
+    },
+    {
+      "name": "branch_invoice_sequences_branch_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "branch_invoice_sequences",
+      "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id)"
+    },
+    {
+      "name": "branch_invoice_sequences_pkey",
+      "type": "PRIMARY KEY",
+      "table": "branch_invoice_sequences",
+      "definition": "PRIMARY KEY (branch_id)"
+    },
+    {
+      "name": "branch_stock_quantity_check",
+      "type": "CHECK",
+      "table": "branch_stock",
+      "definition": "CHECK ((quantity >= 0))"
+    },
+    {
+      "name": "branch_stock_branch_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "branch_stock",
+      "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id)"
+    },
+    {
+      "name": "branch_stock_product_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "branch_stock",
+      "definition": "FOREIGN KEY (product_id) REFERENCES products(id)"
+    },
+    {
+      "name": "branch_stock_pkey",
+      "type": "PRIMARY KEY",
+      "table": "branch_stock",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "branch_stock_branch_id_product_id_key",
+      "type": "UNIQUE",
+      "table": "branch_stock",
+      "definition": "UNIQUE (branch_id, product_id)"
+    },
+    {
+      "name": "branches_pkey",
+      "type": "PRIMARY KEY",
+      "table": "branches",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "branches_branch_code_key",
+      "type": "UNIQUE",
+      "table": "branches",
+      "definition": "UNIQUE (branch_code)"
+    },
+    {
+      "name": "categories_pkey",
+      "type": "PRIMARY KEY",
+      "table": "categories",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "categories_category_name_key",
+      "type": "UNIQUE",
+      "table": "categories",
+      "definition": "UNIQUE (category_name)"
+    },
+    {
+      "name": "customers_mobile_check",
+      "type": "CHECK",
+      "table": "customers",
+      "definition": "CHECK (((mobile)::text ~ '^[0-9]{10}$'::text))"
+    },
+    {
+      "name": "customers_pkey",
+      "type": "PRIMARY KEY",
+      "table": "customers",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "customers_mobile_key",
+      "type": "UNIQUE",
+      "table": "customers",
+      "definition": "UNIQUE (mobile)"
+    },
+    {
+      "name": "expense_categories_pkey",
+      "type": "PRIMARY KEY",
+      "table": "expense_categories",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "expense_categories_category_name_key",
+      "type": "UNIQUE",
+      "table": "expense_categories",
+      "definition": "UNIQUE (category_name)"
+    },
+    {
+      "name": "expenses_amount_check",
+      "type": "CHECK",
+      "table": "expenses",
+      "definition": "CHECK ((amount >= (0)::numeric))"
+    },
+    {
+      "name": "expenses_branch_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "expenses",
+      "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id)"
+    },
+    {
+      "name": "expenses_category_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "expenses",
+      "definition": "FOREIGN KEY (category_id) REFERENCES expense_categories(id)"
+    },
+    {
+      "name": "expenses_created_by_fkey",
+      "type": "FOREIGN KEY",
+      "table": "expenses",
+      "definition": "FOREIGN KEY (created_by) REFERENCES auth.users(id)"
+    },
+    {
+      "name": "expenses_pkey",
+      "type": "PRIMARY KEY",
+      "table": "expenses",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "products_selling_price_check",
+      "type": "CHECK",
+      "table": "products",
+      "definition": "CHECK ((selling_price >= (0)::numeric))"
+    },
+    {
+      "name": "products_category_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "products",
+      "definition": "FOREIGN KEY (category_id) REFERENCES categories(id)"
+    },
+    {
+      "name": "products_pkey",
+      "type": "PRIMARY KEY",
+      "table": "products",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "products_barcode_key",
+      "type": "UNIQUE",
+      "table": "products",
+      "definition": "UNIQUE (barcode)"
+    },
+    {
+      "name": "products_product_code_key",
+      "type": "UNIQUE",
+      "table": "products",
+      "definition": "UNIQUE (product_code)"
+    },
+    {
+      "name": "profiles_role_check",
+      "type": "CHECK",
+      "table": "profiles",
+      "definition": "CHECK (((role)::text = ANY ((ARRAY['owner'::character varying, 'admin'::character varying, 'staff'::character varying])::text[])))"
+    },
+    {
+      "name": "profiles_branch_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "profiles",
+      "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id)"
+    },
+    {
+      "name": "profiles_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "profiles",
+      "definition": "FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "profiles_pkey",
+      "type": "PRIMARY KEY",
+      "table": "profiles",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "purchase_items_purchase_price_check",
+      "type": "CHECK",
+      "table": "purchase_items",
+      "definition": "CHECK ((purchase_price >= (0)::numeric))"
+    },
+    {
+      "name": "purchase_items_quantity_check",
+      "type": "CHECK",
+      "table": "purchase_items",
+      "definition": "CHECK ((quantity > 0))"
+    },
+    {
+      "name": "purchase_items_total_cost_check",
+      "type": "CHECK",
+      "table": "purchase_items",
+      "definition": "CHECK ((total_cost >= (0)::numeric))"
+    },
+    {
+      "name": "purchase_items_product_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "purchase_items",
+      "definition": "FOREIGN KEY (product_id) REFERENCES products(id)"
+    },
+    {
+      "name": "purchase_items_purchase_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "purchase_items",
+      "definition": "FOREIGN KEY (purchase_id) REFERENCES purchases(id)"
+    },
+    {
+      "name": "purchase_items_pkey",
+      "type": "PRIMARY KEY",
+      "table": "purchase_items",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "purchases_status_check",
+      "type": "CHECK",
+      "table": "purchases",
+      "definition": "CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'received'::character varying, 'cancelled'::character varying])::text[])))"
+    },
+    {
+      "name": "purchases_branch_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "purchases",
+      "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id)"
+    },
+    {
+      "name": "purchases_created_by_fkey",
+      "type": "FOREIGN KEY",
+      "table": "purchases",
+      "definition": "FOREIGN KEY (created_by) REFERENCES auth.users(id)"
+    },
+    {
+      "name": "purchases_supplier_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "purchases",
+      "definition": "FOREIGN KEY (supplier_id) REFERENCES suppliers(id)"
+    },
+    {
+      "name": "purchases_pkey",
+      "type": "PRIMARY KEY",
+      "table": "purchases",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "purchases_purchase_number_key",
+      "type": "UNIQUE",
+      "table": "purchases",
+      "definition": "UNIQUE (purchase_number)"
+    },
+    {
+      "name": "sale_items_quantity_check",
+      "type": "CHECK",
+      "table": "sale_items",
+      "definition": "CHECK ((quantity > 0))"
+    },
+    {
+      "name": "sale_items_warranty_serial_check",
+      "type": "CHECK",
+      "table": "sale_items",
+      "definition": "CHECK (((warranty_enabled = false) OR ((serial_number IS NOT NULL) AND (length(TRIM(BOTH FROM serial_number)) > 0))))"
+    },
+    {
+      "name": "sale_items_product_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "sale_items",
+      "definition": "FOREIGN KEY (product_id) REFERENCES products(id)"
+    },
+    {
+      "name": "sale_items_sale_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "sale_items",
+      "definition": "FOREIGN KEY (sale_id) REFERENCES sales(id)"
+    },
+    {
+      "name": "sale_items_pkey",
+      "type": "PRIMARY KEY",
+      "table": "sale_items",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "sales_discount_type_check",
+      "type": "CHECK",
+      "table": "sales",
+      "definition": "CHECK (((discount_type)::text = ANY ((ARRAY['percentage'::character varying, 'fixed'::character varying])::text[])))"
+    },
+    {
+      "name": "sales_status_check",
+      "type": "CHECK",
+      "table": "sales",
+      "definition": "CHECK (((status)::text = ANY ((ARRAY['completed'::character varying, 'cancelled'::character varying])::text[])))"
+    },
+    {
+      "name": "sales_branch_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "sales",
+      "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id)"
+    },
+    {
+      "name": "sales_created_by_fkey",
+      "type": "FOREIGN KEY",
+      "table": "sales",
+      "definition": "FOREIGN KEY (created_by) REFERENCES auth.users(id)"
+    },
+    {
+      "name": "sales_customer_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "sales",
+      "definition": "FOREIGN KEY (customer_id) REFERENCES customers(id)"
+    },
+    {
+      "name": "sales_pkey",
+      "type": "PRIMARY KEY",
+      "table": "sales",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "stock_transfer_items_quantity_check",
+      "type": "CHECK",
+      "table": "stock_transfer_items",
+      "definition": "CHECK ((quantity > 0))"
+    },
+    {
+      "name": "stock_transfer_items_product_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "stock_transfer_items",
+      "definition": "FOREIGN KEY (product_id) REFERENCES products(id)"
+    },
+    {
+      "name": "stock_transfer_items_transfer_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "stock_transfer_items",
+      "definition": "FOREIGN KEY (transfer_id) REFERENCES stock_transfers(id)"
+    },
+    {
+      "name": "stock_transfer_items_pkey",
+      "type": "PRIMARY KEY",
+      "table": "stock_transfer_items",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "stock_transfers_check",
+      "type": "CHECK",
+      "table": "stock_transfers",
+      "definition": "CHECK ((from_branch_id <> to_branch_id))"
+    },
+    {
+      "name": "stock_transfers_status_check",
+      "type": "CHECK",
+      "table": "stock_transfers",
+      "definition": "CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'received'::character varying, 'cancelled'::character varying])::text[])))"
+    },
+    {
+      "name": "stock_transfers_from_branch_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "stock_transfers",
+      "definition": "FOREIGN KEY (from_branch_id) REFERENCES branches(id)"
+    },
+    {
+      "name": "stock_transfers_initiated_by_fkey",
+      "type": "FOREIGN KEY",
+      "table": "stock_transfers",
+      "definition": "FOREIGN KEY (initiated_by) REFERENCES auth.users(id)"
+    },
+    {
+      "name": "stock_transfers_received_by_fkey",
+      "type": "FOREIGN KEY",
+      "table": "stock_transfers",
+      "definition": "FOREIGN KEY (received_by) REFERENCES auth.users(id)"
+    },
+    {
+      "name": "stock_transfers_to_branch_id_fkey",
+      "type": "FOREIGN KEY",
+      "table": "stock_transfers",
+      "definition": "FOREIGN KEY (to_branch_id) REFERENCES branches(id)"
+    },
+    {
+      "name": "stock_transfers_pkey",
+      "type": "PRIMARY KEY",
+      "table": "stock_transfers",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "stock_transfers_transfer_number_key",
+      "type": "UNIQUE",
+      "table": "stock_transfers",
+      "definition": "UNIQUE (transfer_number)"
+    },
+    {
+      "name": "suppliers_pkey",
+      "type": "PRIMARY KEY",
+      "table": "suppliers",
+      "definition": "PRIMARY KEY (id)"
+    }
+  ]
+}

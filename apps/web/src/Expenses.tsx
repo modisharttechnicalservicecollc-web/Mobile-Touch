@@ -1,0 +1,175 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import { apiFetch } from "./lib/api";
+import {
+  EXPENSE_PAYMENT_METHODS,
+  PAYMENT_METHOD_LABELS,
+  formatPaymentMethod,
+  type ExpensePaymentMethod,
+} from "./constants/paymentMethods";
+import "./Modules.css";
+
+type Branch = { id: string; branch_code: string; branch_name: string };
+type Category = { id: string; category_name: string };
+type Expense = {
+  id: string;
+  branch_id: string;
+  category_id: string | null;
+  expense_title: string;
+  amount: number | string;
+  expense_date: string;
+  payment_method: string | null;
+  notes: string | null;
+  created_at: string;
+};
+type ExpenseForm = {
+  branch_id: string;
+  category_id: string;
+  expense_title: string;
+  amount: string;
+  expense_date: string;
+  payment_method: ExpensePaymentMethod;
+  notes: string;
+};
+
+const today = () => {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
+const money = (value: number | string) =>
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(Number(value) || 0);
+
+export default function Expenses({ role, branchId }: { role: "owner" | "admin"; branchId: string | null }) {
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [selectedBranch, setSelectedBranch] = useState(branchId || "");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [form, setForm] = useState<ExpenseForm>({
+    branch_id: branchId || "",
+    category_id: "",
+    expense_title: "",
+    amount: "",
+    expense_date: today(),
+    payment_method: "cash",
+    notes: "",
+  });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const loadExpenses = useCallback(async () => {
+    try {
+      await Promise.resolve();
+      setLoading(true);
+      setError("");
+
+      const params = new URLSearchParams();
+      if (selectedBranch) params.set("branch_id", selectedBranch);
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
+      const result = await apiFetch<{
+        expenses: Expense[];
+        branches: Branch[];
+        categories: Category[];
+      }>(`/api/expenses?${params.toString()}`);
+
+      setExpenses(result.expenses || []);
+      setBranches(result.branches || []);
+      setCategories(result.categories || []);
+      if (!selectedBranch) {
+        const defaultBranch = branchId || result.branches?.[0]?.id || "";
+        setSelectedBranch(defaultBranch);
+        setForm((current) => ({ ...current, branch_id: defaultBranch }));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load expenses.");
+    } finally {
+      setLoading(false);
+    }
+  }, [branchId, from, selectedBranch, to]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadExpenses();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadExpenses]);
+
+  const total = useMemo(
+    () => expenses.reduce((sum, item) => sum + Number(item.amount || 0), 0),
+    [expenses],
+  );
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    if (Number(form.amount) <= 0 || !Number.isFinite(Number(form.amount))) {
+      setError("Amount zero se zyada hona chahiye.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      await apiFetch("/api/expenses", {
+        method: "POST",
+        body: JSON.stringify({
+          ...form,
+          branch_id: role === "admin" ? branchId : form.branch_id,
+          category_id: form.category_id || null,
+        }),
+      });
+
+      setMessage("Expense saved successfully.");
+      setForm((current) => ({ ...current, expense_title: "", amount: "", notes: "", category_id: "", expense_date: today(), payment_method: "cash" }));
+      await loadExpenses();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to save expense.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="module-page">
+      <section className="module-card">
+        <div className="module-heading">
+          <div><h2>Record an Expense</h2><p>Enter the expense details and assign them to a branch.</p></div>
+        </div>
+        <form className="module-form" onSubmit={handleSubmit}>
+          <label>Expense title<input required minLength={2} maxLength={120} value={form.expense_title} onChange={(e) => setForm({ ...form, expense_title: e.target.value })} placeholder="For example: Electricity bill" /></label>
+          <label>Amount (₹)<input required type="number" min="0.01" step="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="0.00" /></label>
+          <label>Category<select value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}><option value="">Select a category (optional)</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.category_name}</option>)}</select></label>
+          <label>Date<input required type="date" value={form.expense_date} onChange={(e) => setForm({ ...form, expense_date: e.target.value })} /></label>
+          <label>Payment method<select required value={form.payment_method} onChange={(e) => setForm({ ...form, payment_method: e.target.value as ExpensePaymentMethod })}>{EXPENSE_PAYMENT_METHODS.map((method) => <option key={method} value={method}>{PAYMENT_METHOD_LABELS[method]}</option>)}</select></label>
+          {role === "owner" && <label>Branch<select required value={form.branch_id} onChange={(e) => setForm({ ...form, branch_id: e.target.value })}><option value="">Select a branch</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.branch_name} ({branch.branch_code})</option>)}</select></label>}
+          <label className="module-wide">Notes<textarea rows={2} maxLength={1000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Optional details" /></label>
+          <div className="module-wide module-actions"><button className="module-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save Expense"}</button></div>
+        </form>
+      </section>
+
+      <section className="module-card">
+        <div className="module-heading module-heading-wrap">
+          <div><h2>Expense History</h2><p>Review expenses recorded for your branches.</p></div>
+          <div className="module-total"><small>Total for selected filters</small><strong>{money(total)}</strong></div>
+        </div>
+        <div className="module-filters">
+          {role === "owner" && <label>Branch<select value={selectedBranch} onChange={(e) => { setSelectedBranch(e.target.value); setForm((current) => ({ ...current, branch_id: e.target.value })); }}><option value="">All branches</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.branch_name}</option>)}</select></label>}
+          <label>From date<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label>To date<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <button type="button" className="module-secondary" onClick={() => { setFrom(""); setTo(""); }}>Clear dates</button>
+        </div>
+        {error && <div className="module-alert module-error">{error}</div>}
+        {message && <div className="module-alert module-success">{message}</div>}
+        {loading ? <p className="module-empty">Loading expenses…</p> : expenses.length === 0 ? <p className="module-empty">No expenses found for the selected filters.</p> : (
+          <div className="module-table-wrap"><table className="module-table"><thead><tr><th>Date</th><th>Expense</th><th>Category</th><th>Payment</th><th>Branch</th><th>Notes</th><th>Amount</th></tr></thead><tbody>
+            {expenses.map((expense) => <tr key={expense.id}><td>{new Date(`${expense.expense_date}T00:00:00`).toLocaleDateString("en-IN")}</td><td>{expense.expense_title}</td><td>{categories.find((category) => category.id === expense.category_id)?.category_name || "—"}</td><td>{formatPaymentMethod(expense.payment_method)}</td><td>{branches.find((branch) => branch.id === expense.branch_id)?.branch_name || "—"}</td><td>{expense.notes || "—"}</td><td><strong>{money(expense.amount)}</strong></td></tr>)}
+          </tbody></table></div>
+        )}
+      </section>
+    </div>
+  );
+}

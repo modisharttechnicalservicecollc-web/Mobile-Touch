@@ -1,0 +1,905 @@
+import { useCallback, useEffect, useState } from "react";
+import "./Billing.css";
+import { apiFetch } from "./lib/api";
+import { type SalePaymentMethod } from "./constants/paymentMethods";
+import { printInvoice } from "./components/billing/invoicePrint";
+import { reprintSavedInvoice } from "./components/billing/reprintInvoice";
+import {
+  calculateDiscountAmount,
+  calculateGrandTotal,
+  calculateGstAmount,
+  calculateSubtotal,
+} from "./components/billing/billingMath";
+import { BillingCart } from "./components/billing/BillingCart";
+import { BillingTotals } from "./components/billing/BillingTotals";
+import { CustomerLookupCard } from "./components/billing/CustomerLookupCard";
+import { ProductSelectorPanel } from "./components/billing/ProductSelectorPanel";
+import type {
+  Branch,
+  BranchStock,
+  CartItem,
+  InvoiceBranch,
+  Product,
+  SavedSaleTotals,
+} from "./components/billing/types";
+
+type BillingCatalogResponse = {
+  role?: string;
+  full_name?: string;
+  branch_id?: string;
+  branches?: Branch[];
+  products?: Product[];
+  branch_stock?: BranchStock[];
+  invoice_branch?: InvoiceBranch | null;
+};
+
+type RecentBill = {
+  id: string;
+  invoice_number: string;
+  customer_name: string | null;
+  customer_mobile: string | null;
+  grand_total: number;
+  status: string;
+  invoice_date: string;
+};
+
+export default function Billing() {
+  const [search, setSearch] = useState("");
+  const [brand, setBrand] = useState("");
+  const [model, setModel] = useState("");
+  const [category, setCategory] = useState("");
+  const [selected, setSelected] = useState<Product | null>(null);
+  const [quantity, setQuantity] = useState("1");
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [editingQuantities, setEditingQuantities] = useState<Record<string, string>>({});
+
+  const [products, setProducts] = useState<Product[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [branchStock, setBranchStock] = useState<BranchStock[]>([]);
+  const [branchStockLoadError, setBranchStockLoadError] = useState("");
+  const [selectedBranch, setSelectedBranch] = useState("");
+  const [invoiceBranch, setInvoiceBranch] = useState<InvoiceBranch | null>(null);
+  const [cashierName, setCashierName] = useState("");
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [userRole, setUserRole] = useState("");
+  const [productLoadError, setProductLoadError] = useState("");
+  const [savingBill, setSavingBill] = useState(false);
+
+  const [customerMobile, setCustomerMobile] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [alternate, setAlternate] = useState("");
+  const [address, setAddress] = useState("");
+  const [customerStatus, setCustomerStatus] = useState<"empty" | "existing" | "new">("empty");
+  const [customerId, setCustomerId] = useState<string | null>(null);
+  const [customerLookupLoading, setCustomerLookupLoading] = useState(false);
+  const [customerSaving, setCustomerSaving] = useState(false);
+
+  const [discountMode, setDiscountMode] = useState<"percent" | "amount">("percent");
+  const [discountValue, setDiscountValue] = useState("");
+  const [discountApplied, setDiscountApplied] = useState(false);
+  const [previousDiscount, setPreviousDiscount] = useState(0);
+
+  const [gstEnabled, setGstEnabled] = useState(false);
+  const [gstRate, setGstRate] = useState("18");
+  const [paymentMethod, setPaymentMethod] = useState<SalePaymentMethod>("cash");
+  const [recentBills, setRecentBills] = useState<RecentBill[]>([]);
+  const [recentBillsLoading, setRecentBillsLoading] = useState(false);
+  const [reprintingId, setReprintingId] = useState("");
+
+  const [billDate] = useState(() =>
+    new Date().toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+    })
+  );
+
+  const billNumber = "PENDING";
+
+  async function loadProducts(branchId: string) {
+    setProductsLoading(true);
+    setProductLoadError("");
+    setSelected(null);
+    setCart([]);
+    setInvoiceBranch(null);
+
+    try {
+      const result = await apiFetch<BillingCatalogResponse>(
+        `/api/billing/catalog?branch_id=${encodeURIComponent(branchId)}`
+      );
+
+      setProducts(result.products || []);
+      setBranches(result.branches || []);
+      setBranchStockLoadError("");
+      setBranchStock(result.branch_stock || []);
+      setInvoiceBranch(result.invoice_branch || null);
+      setUserRole(result.role || "");
+      setCashierName(result.full_name || "");
+    } catch (error) {
+      console.error("Product loading error:", error);
+      setProductLoadError(
+        error instanceof Error ? error.message : "Unable to load products."
+      );
+    } finally {
+      setProductsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    async function loadBillingData() {
+      try {
+        const result = await apiFetch<BillingCatalogResponse>("/api/billing/catalog");
+        const branchId = result.branch_id;
+
+        if (!branchId) {
+          throw new Error("No branch assigned or available.");
+        }
+
+        setSelectedBranch(branchId);
+        setUserRole(result.role || "");
+        setCashierName(result.full_name || "");
+        setBranches(result.branches || []);
+        setProducts(result.products || []);
+        setBranchStock(result.branch_stock || []);
+        setBranchStockLoadError("");
+        setInvoiceBranch(result.invoice_branch || null);
+        setProductLoadError("");
+        setProductsLoading(false);
+      } catch (error) {
+        console.error("Billing initialization error:", error);
+        setProductLoadError(
+          error instanceof Error ? error.message : "Unable to initialize billing."
+        );
+        setProductsLoading(false);
+      }
+    }
+
+    void loadBillingData();
+  }, []);
+
+  const loadRecentBills = useCallback(async (branchId: string) => {
+    if (!branchId) {
+      setRecentBills([]);
+      return;
+    }
+    try {
+      await Promise.resolve();
+      setRecentBillsLoading(true);
+      const result = await apiFetch<{ sales?: RecentBill[] }>(
+        `/api/sales?today=true&limit=20&branch_id=${encodeURIComponent(branchId)}`
+      );
+      setRecentBills(result.sales || []);
+    } catch (error) {
+      console.error("Recent bills load error:", error);
+    } finally {
+      setRecentBillsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedBranch) return undefined;
+    const timer = window.setTimeout(() => {
+      void loadRecentBills(selectedBranch);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [selectedBranch, loadRecentBills]);
+
+  const filteredProducts = products.filter((product) => {
+    const term = search.toLowerCase().trim();
+
+    return (
+      (!term ||
+        product.code.toLowerCase().includes(term) ||
+        product.name.toLowerCase().includes(term) ||
+        product.brand.toLowerCase().includes(term) ||
+        product.model.toLowerCase().includes(term) ||
+        product.barcode.toLowerCase().includes(term)) &&
+      (!brand || product.brand === brand || product.brand === "Universal") &&
+      (!model || product.model === model || product.model === "All Models") &&
+      (!category || product.category === category)
+    );
+  });
+
+  const brands = Array.from(
+    new Set(products.map((product) => product.brand).filter(Boolean))
+  ).sort();
+
+  const models = Array.from(
+    new Set(
+      products
+        .filter((product) => !brand || product.brand === brand)
+        .map((product) => product.model)
+        .filter((item) => item && item !== "All Models")
+    )
+  ).sort();
+
+  const categories = Array.from(
+    new Set(products.map((product) => product.category).filter(Boolean))
+  ).sort();
+
+  const subtotal = calculateSubtotal(cart);
+  const enteredDiscount = Number(discountValue) || 0;
+  const previewDiscount = calculateDiscountAmount(
+    subtotal,
+    true,
+    discountMode,
+    enteredDiscount
+  );
+  const effectiveDiscountPercent =
+    subtotal > 0 ? (previewDiscount / subtotal) * 100 : 0;
+  const discountAmount = calculateDiscountAmount(
+    subtotal,
+    discountApplied,
+    discountMode,
+    enteredDiscount
+  );
+  const gstAmount = calculateGstAmount(
+    subtotal,
+    discountAmount,
+    gstEnabled,
+    Number(gstRate) || 0
+  );
+  const finalTotal = calculateGrandTotal(subtotal, discountAmount, gstAmount);
+
+  async function findCustomer(mobile: string) {
+    const cleanNumber = mobile.replace(/\D/g, "").slice(0, 10);
+
+    setCustomerMobile(cleanNumber);
+    setCustomerId(null);
+    setCustomerName("");
+    setAlternate("");
+    setAddress("");
+    setCustomerStatus("empty");
+
+    if (cleanNumber.length !== 10) {
+      setCustomerLookupLoading(false);
+      return;
+    }
+
+    try {
+      setCustomerLookupLoading(true);
+      const result = await apiFetch<{
+        customer: {
+          id: string;
+          customer_name?: string;
+          alternate_mobile?: string;
+          address?: string;
+        } | null;
+      }>(`/api/customers/lookup?mobile=${cleanNumber}`);
+
+      if (result.customer) {
+        setCustomerId(result.customer.id);
+        setCustomerName(result.customer.customer_name || "");
+        setAlternate(result.customer.alternate_mobile || "");
+        setAddress(result.customer.address || "");
+        setCustomerStatus("existing");
+      } else {
+        setCustomerStatus("new");
+      }
+    } catch (error) {
+      console.error("Customer lookup error:", error);
+      alert(
+        error instanceof Error ? error.message : "Unable to search customer."
+      );
+      setCustomerStatus("empty");
+    } finally {
+      setCustomerLookupLoading(false);
+    }
+  }
+
+  async function registerCustomer() {
+    if (customerMobile.length !== 10) {
+      alert("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+
+    if (!customerName.trim()) {
+      alert("Please enter customer name.");
+      return;
+    }
+
+    if (alternate.trim() && alternate.trim().length !== 10) {
+      alert("Alternate mobile must contain exactly 10 digits.");
+      return;
+    }
+
+    try {
+      setCustomerSaving(true);
+      const result = await apiFetch<{
+        customer?: {
+          id: string;
+          customer_name?: string;
+          alternate_mobile?: string;
+          address?: string;
+        };
+      }>("/api/customers", {
+        method: "POST",
+        body: JSON.stringify({
+          mobile: customerMobile,
+          customer_name: customerName.trim(),
+          alternate_mobile: alternate.trim(),
+          address: address.trim(),
+        }),
+      });
+
+      if (!result.customer?.id) {
+        throw new Error("Customer saved but customer ID was not returned.");
+      }
+
+      setCustomerId(result.customer.id);
+      setCustomerName(result.customer.customer_name || customerName.trim());
+      setAlternate(result.customer.alternate_mobile || alternate.trim());
+      setAddress(result.customer.address || address.trim());
+      setCustomerStatus("existing");
+
+      alert("Customer registered successfully.");
+    } catch (error) {
+      console.error("Customer registration error:", error);
+      alert(
+        error instanceof Error ? error.message : "Unable to register customer."
+      );
+    } finally {
+      setCustomerSaving(false);
+    }
+  }
+
+  function addToBill() {
+    const qty = Number(quantity);
+
+    if (!selected || !Number.isInteger(qty) || qty < 1 || qty > selected.stock) {
+      alert("Please enter a valid quantity.");
+      return;
+    }
+
+    const existing = cart.find((item) => item.product.code === selected.code);
+
+    if (existing && existing.quantity + qty > selected.stock) {
+      alert("Available stock is not sufficient.");
+      return;
+    }
+
+    if (existing) {
+      setCart((previous) =>
+        previous.map((item) =>
+          item.product.code === selected.code
+            ? {
+                ...item,
+                quantity: item.quantity + qty,
+                serialNumbers: Array.from(
+                  { length: item.quantity + qty },
+                  (_, index) =>
+                    item.serialNumbers?.[index] ??
+                    (index === 0 ? item.serialNumber : "")
+                ),
+              }
+            : item
+        )
+      );
+    } else {
+      setCart((previous) => [
+        ...previous,
+        {
+          product: selected,
+          quantity: qty,
+          warranty: false,
+          serialNumber: "",
+          serialNumbers: [],
+        },
+      ]);
+    }
+
+    setSelected(null);
+    setQuantity("1");
+    setDiscountApplied(false);
+  }
+
+  function updateCartQuantity(code: string) {
+    const item = cart.find((cartItem) => cartItem.product.code === code);
+    if (!item) return;
+
+    const newQuantity = Number(editingQuantities[code]);
+
+    if (
+      !Number.isInteger(newQuantity) ||
+      newQuantity < 1 ||
+      newQuantity > item.product.stock
+    ) {
+      alert("Please enter a valid quantity within available stock.");
+      return;
+    }
+
+    setCart((previous) =>
+      previous.map((cartItem) =>
+        cartItem.product.code === code
+          ? {
+              ...cartItem,
+              quantity: newQuantity,
+              serialNumbers: Array.from(
+                { length: newQuantity },
+                (_, index) =>
+                  cartItem.serialNumbers?.[index] ??
+                  (index === 0 ? cartItem.serialNumber : "")
+              ),
+            }
+          : cartItem
+      )
+    );
+
+    setEditingQuantities((previous) => {
+      const updated = { ...previous };
+      delete updated[code];
+      return updated;
+    });
+
+    setDiscountApplied(false);
+  }
+
+  function updateWarranty(code: string, warranty: boolean) {
+    setCart((previous) =>
+      previous.map((item) =>
+        item.product.code === code
+          ? {
+              ...item,
+              warranty,
+              serialNumber: warranty ? item.serialNumber : "",
+              serialNumbers: warranty
+                ? Array.from(
+                    { length: item.quantity },
+                    (_, index) =>
+                      item.serialNumbers?.[index] ??
+                      (index === 0 ? item.serialNumber : "")
+                  )
+                : [],
+            }
+          : item
+      )
+    );
+  }
+
+  function updateSerialNumber(code: string, index: number, serialNumber: string) {
+    setCart((previous) =>
+      previous.map((item) => {
+        if (item.product.code !== code) return item;
+
+        const serialNumbers = [...(item.serialNumbers ?? [])];
+        serialNumbers[index] = serialNumber;
+
+        return {
+          ...item,
+          serialNumbers,
+          serialNumber: serialNumbers[0] ?? "",
+        };
+      })
+    );
+  }
+
+  function removeFromBill(code: string) {
+    setCart((previous) => previous.filter((item) => item.product.code !== code));
+
+    setEditingQuantities((previous) => {
+      const updated = { ...previous };
+      delete updated[code];
+      return updated;
+    });
+
+    setDiscountApplied(false);
+  }
+
+  function applyDiscount() {
+    if (subtotal <= 0) {
+      alert("Please add products before applying discount.");
+      return;
+    }
+
+    if (!discountValue || enteredDiscount <= 0) {
+      alert("Please enter a valid discount.");
+      return;
+    }
+
+    if (
+      !Number.isFinite(enteredDiscount) ||
+      (discountMode === "percent" && enteredDiscount > 100)
+    ) {
+      alert("Please enter a valid discount value.");
+      return;
+    }
+
+    if (previewDiscount > subtotal) {
+      alert("Discount cannot be greater than the bill amount.");
+      return;
+    }
+
+    if (effectiveDiscountPercent >= 10) {
+      const confirmed = window.confirm(
+        `You are applying ${effectiveDiscountPercent.toFixed(2)}% discount (\u20B9${previewDiscount.toFixed(2)}).\n\nPlease confirm this discount. Press OK to continue.`
+      );
+
+      if (!confirmed) return;
+    }
+
+    setDiscountApplied(true);
+  }
+
+  function clearDiscount() {
+    setDiscountValue("");
+    setDiscountApplied(false);
+  }
+
+  function validateBill() {
+    if (!selectedBranch) {
+      alert("Please select a branch.");
+      return false;
+    }
+
+    if (cart.length === 0) {
+      alert("Please add products before printing.");
+      return false;
+    }
+
+    if (
+      customerMobile.length !== 10 ||
+      !customerName.trim() ||
+      !customerId ||
+      customerLookupLoading ||
+      customerSaving
+    ) {
+      alert("Please find or register a customer before printing.");
+      return false;
+    }
+
+    const invalidWarranty = cart.find(
+      (item) =>
+        item.warranty &&
+        (!item.serialNumbers ||
+          item.serialNumbers.length !== item.quantity ||
+          item.serialNumbers.some((serial) => !serial.trim()) ||
+          new Set(item.serialNumbers.map((serial) => serial.trim())).size !==
+            item.quantity)
+    );
+
+    if (invalidWarranty) {
+      alert(
+        `Please enter all ${invalidWarranty.quantity} serial numbers for ${invalidWarranty.product.name}.`
+      );
+      return false;
+    }
+
+    if (
+      gstEnabled &&
+      (!Number.isFinite(Number(gstRate)) ||
+        Number(gstRate) < 0 ||
+        Number(gstRate) > 100)
+    ) {
+      alert("Please enter a valid GST rate.");
+      return false;
+    }
+
+    return true;
+  }
+
+  async function saveAndPrintBill() {
+    if (!validateBill()) return;
+
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      alert("Please allow pop-ups to print the invoice.");
+      return;
+    }
+
+    printWindow.document.write(
+      "<p style='font-family:Arial;padding:20px'>Saving bill, please wait...</p>"
+    );
+
+    setSavingBill(true);
+
+    try {
+      const result = await apiFetch<
+        SavedSaleTotals & { invoice_number?: string }
+      >("/api/sales", {
+        method: "POST",
+        body: JSON.stringify({
+          branch_id: selectedBranch,
+          invoice_number: billNumber,
+          customer_id: customerId,
+          customer_name: customerName.trim(),
+          customer_mobile: customerMobile,
+          payment_method: paymentMethod,
+          discount_type: discountApplied
+            ? discountMode === "percent"
+              ? "percentage"
+              : "fixed"
+            : null,
+          discount_value: discountApplied ? enteredDiscount : 0,
+          gst_enabled: gstEnabled,
+          gst_rate: gstEnabled ? Number(gstRate) : 0,
+          items: cart.map((item) => ({
+            product_id: item.product.id,
+            quantity: item.quantity,
+            warranty_enabled: item.warranty,
+            serial_number: item.warranty
+              ? item.serialNumbers[0]?.trim() || null
+              : null,
+            serial_numbers: item.warranty
+              ? item.serialNumbers.map((serial) => serial.trim())
+              : [],
+          })),
+        }),
+      });
+
+      const savedInvoiceNumber = result.invoice_number;
+
+      if (
+        typeof savedInvoiceNumber !== "string" ||
+        !/^MT-\d{4,}$/.test(savedInvoiceNumber)
+      ) {
+        throw new Error(
+          "Bill was saved, but the database invoice number was not returned. Please check bill history before retrying."
+        );
+      }
+
+      setPreviousDiscount(Number(result.discount_amount ?? discountAmount));
+
+      printInvoice({
+        printWindow,
+        savedInvoiceNumber,
+        invoiceBranch,
+        customerName,
+        customerMobile,
+        address,
+        cashierName,
+        billDate,
+        paymentMethod,
+        cart,
+        gstEnabled,
+        gstRate,
+        fallbackTotals: { subtotal, discountAmount, gstAmount, finalTotal },
+        serverTotals: result,
+      });
+
+      setPaymentMethod("cash");
+
+      alert(
+        `Bill saved successfully.\nInvoice: ${savedInvoiceNumber}\nTotal: \u20B9${Number(result.grand_total ?? finalTotal).toFixed(2)}`
+      );
+
+      await Promise.all([loadProducts(selectedBranch), loadRecentBills(selectedBranch)]);
+    } catch (error) {
+      printWindow.close();
+      console.error("Bill save error:", error);
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Unable to save bill. Please try again."
+      );
+    } finally {
+      setSavingBill(false);
+    }
+  }
+
+  return (
+    <div className="billing-page">
+      <div className="billing-header">
+        <div>
+          <h1>New Bill</h1>
+          <p>Create customer invoice</p>
+          <p>
+            <strong>Bill Date:</strong> {billDate}
+          </p>
+          <p>
+            <strong>Invoice Number:</strong> Generated automatically when bill is saved.
+          </p>
+
+          {branches.length > 0 && userRole !== "staff" && (
+            <div>
+              <label>Billing Branch</label>
+              <select
+                value={selectedBranch}
+                disabled={savingBill}
+                onChange={async (e) => {
+                  const branchId = e.target.value;
+                  setSelectedBranch(branchId);
+                  await loadProducts(branchId);
+                }}
+              >
+                {branches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.branch_code} - {branch.branch_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {userRole === "staff" && (
+            <p>
+              <strong>Staff Branch:</strong>{" "}
+              {branches.find((branch) => branch.id === selectedBranch)?.branch_name ||
+                "Assigned Branch"}
+            </p>
+          )}
+        </div>
+
+        <span className="demo-label">LIVE PRODUCTS</span>
+      </div>
+
+      {productLoadError && (
+        <div className="selected-details">
+          <p style={{ color: "red" }}>
+            <strong>Loading Error:</strong> {productLoadError}
+          </p>
+          <button
+            className="add-button"
+            onClick={() => selectedBranch && loadProducts(selectedBranch)}
+          >
+            Retry Loading
+          </button>
+        </div>
+      )}
+
+      <div className="billing-layout">
+        <ProductSelectorPanel
+          search={search}
+          brand={brand}
+          model={model}
+          category={category}
+          brands={brands}
+          models={models}
+          categories={categories}
+          filteredProducts={filteredProducts}
+          selected={selected}
+          quantity={quantity}
+          productsLoading={productsLoading}
+          savingBill={savingBill}
+          branches={branches}
+          branchStock={branchStock}
+          branchStockLoadError={branchStockLoadError}
+          selectedBranch={selectedBranch}
+          onSearchChange={setSearch}
+          onBrandChange={setBrand}
+          onModelChange={setModel}
+          onCategoryChange={setCategory}
+          onSelectProduct={(product) => {
+            setSelected(product);
+            setQuantity("1");
+          }}
+          onQuantityChange={setQuantity}
+          onAddToBill={addToBill}
+        />
+
+        <section className="cart-panel">
+          <h2>Current Bill</h2>
+
+          <CustomerLookupCard
+            customerMobile={customerMobile}
+            customerName={customerName}
+            alternate={alternate}
+            address={address}
+            customerStatus={customerStatus}
+            customerLookupLoading={customerLookupLoading}
+            customerSaving={customerSaving}
+            savingBill={savingBill}
+            onMobileChange={findCustomer}
+            onNameChange={setCustomerName}
+            onAlternateChange={setAlternate}
+            onAddressChange={setAddress}
+            onRegisterCustomer={registerCustomer}
+          />
+
+          <BillingCart
+            cart={cart}
+            editingQuantities={editingQuantities}
+            onQuantityDraftChange={(productCode, value) =>
+              setEditingQuantities((previous) => ({
+                ...previous,
+                [productCode]: value,
+              }))
+            }
+            onUpdateCartQuantity={updateCartQuantity}
+            onUpdateWarranty={updateWarranty}
+            onUpdateSerialNumber={updateSerialNumber}
+            onRemoveFromBill={removeFromBill}
+          />
+
+          <BillingTotals
+            previousDiscount={previousDiscount}
+            discountMode={discountMode}
+            discountValue={discountValue}
+            discountApplied={discountApplied}
+            discountAmount={discountAmount}
+            effectiveDiscountPercent={effectiveDiscountPercent}
+            gstEnabled={gstEnabled}
+            gstRate={gstRate}
+            gstAmount={gstAmount}
+            paymentMethod={paymentMethod}
+            subtotal={subtotal}
+            finalTotal={finalTotal}
+            canSaveBill={
+              cart.length > 0 &&
+              !productsLoading &&
+              !savingBill &&
+              !customerLookupLoading &&
+              !customerSaving
+            }
+            savingBill={savingBill}
+            onDiscountModeChange={(mode) => {
+              setDiscountMode(mode);
+              setDiscountApplied(false);
+            }}
+            onDiscountValueChange={(value) => {
+              setDiscountValue(value);
+              setDiscountApplied(false);
+            }}
+            onApplyDiscount={applyDiscount}
+            onClearDiscount={clearDiscount}
+            onGstEnabledChange={setGstEnabled}
+            onGstRateChange={setGstRate}
+            onPaymentMethodChange={setPaymentMethod}
+            onSaveAndPrint={saveAndPrintBill}
+          />
+        </section>
+      </div>
+
+      <section className="cart-panel" style={{ marginTop: "20px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          <h2 style={{ margin: 0 }}>Today&apos;s Recent Bills</h2>
+          <button
+            type="button"
+            className="add-button"
+            onClick={() => selectedBranch && void loadRecentBills(selectedBranch)}
+            disabled={recentBillsLoading || !selectedBranch}
+          >
+            {recentBillsLoading ? "Refreshing..." : "Refresh"}
+          </button>
+        </div>
+        {recentBills.length === 0 ? (
+          <p style={{ marginTop: "10px", color: "#526277" }}>
+            {recentBillsLoading ? "Loading today's bills..." : "No bills created today for this branch."}
+          </p>
+        ) : (
+          <div style={{ overflowX: "auto", marginTop: "12px" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+              <thead>
+                <tr style={{ background: "#f1f5f9", textAlign: "left" }}>
+                  <th style={{ padding: "8px 10px" }}>Invoice</th>
+                  <th style={{ padding: "8px 10px" }}>Customer</th>
+                  <th style={{ padding: "8px 10px" }}>Total</th>
+                  <th style={{ padding: "8px 10px" }}>Status</th>
+                  <th style={{ padding: "8px 10px" }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recentBills.map((bill) => (
+                  <tr key={bill.id} style={{ borderTop: "1px solid #e2e8f0" }}>
+                    <td style={{ padding: "8px 10px" }}><strong>{bill.invoice_number}</strong></td>
+                    <td style={{ padding: "8px 10px" }}>{bill.customer_name || "-"}</td>
+                    <td style={{ padding: "8px 10px" }}>&#8377;{Number(bill.grand_total || 0).toFixed(2)}</td>
+                    <td style={{ padding: "8px 10px" }}>{bill.status}</td>
+                    <td style={{ padding: "8px 10px" }}>
+                      <button
+                        type="button"
+                        className="add-button"
+                        disabled={reprintingId === bill.id}
+                        onClick={async () => {
+                          try {
+                            setReprintingId(bill.id);
+                            await reprintSavedInvoice(bill.id);
+                          } catch (err) {
+                            alert(err instanceof Error ? err.message : "Unable to reprint invoice.");
+                          } finally {
+                            setReprintingId("");
+                          }
+                        }}
+                      >
+                        {reprintingId === bill.id ? "Loading..." : "Re-print"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

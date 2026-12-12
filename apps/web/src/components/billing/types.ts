@@ -1,0 +1,60 @@
+export type Product = {
+  id: string;
+  code: string;
+  barcode: string;
+  name: string;
+  brand: string;
+  model: string;
+  category: string;
+  price: number;
+  stock: number;
+};
+
+export type CartItem = {
+  product: Product;
+  quantity: number;
+  warranty: boolean;
+  serialNumber: string;
+  serialNumbers: string[];
+  lineTotal?: number;
+};
+
+export type Branch = {
+  id: string;
+  branch_code: string;
+  branch_name: string;
+};
+
+export type InvoicePrintSettings = {
+  paper_size?: "A5" | "A4";
+  title?: string;
+  subtitle?: string;
+  show_logo?: boolean;
+  show_gst_number?: boolean;
+  show_warranty_serial?: boolean;
+  footer?: string;
+};
+
+export type InvoiceBranch = {
+  branch_code: string;
+  branch_name: string;
+  address: string | null;
+  phone: string | null;
+  gst_number: string | null;
+  logo_url: string | null;
+  social_media: Record<string, unknown> | null;
+  invoice_settings: InvoicePrintSettings | null;
+};
+
+export type BranchStock = {
+  branch_id: string;
+  product_id: string;
+  quantity: number;
+};
+
+export type SavedSaleTotals = {
+  subtotal?: number;
+  discount_amount?: number;
+  gst_amount?: number;
+  grand_total?: number;
+};

@@ -1,0 +1,790 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { apiFetch } from "./lib/api";
+import "./Products.css";
+
+type Branch = {
+  id: string;
+  branch_code: string;
+  branch_name: string;
+};
+
+type Category = {
+  id: string;
+  category_name: string;
+  is_active: boolean;
+  created_at?: string;
+};
+
+type Product = {
+  id: string;
+  product_code: string;
+  product_name: string;
+  barcode: string | null;
+  brand: string | null;
+  model: string | null;
+  category_id: string | null;
+  selling_price: number;
+  is_active: boolean;
+  stock: number;
+  low_stock_level: number;
+};
+
+const emptyForm = {
+  product_code: "",
+  product_name: "",
+  barcode: "",
+  brand: "",
+  model: "",
+  category_id: "",
+  selling_price: "",
+};
+
+export default function Products() {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [showCategoryManager, setShowCategoryManager] = useState(false);
+const [categoryName, setCategoryName] = useState("");
+const [categorySaving, setCategorySaving] = useState(false);
+  const [branchId, setBranchId] = useState("");
+  const [role, setRole] = useState("");
+
+  const [form, setForm] = useState(emptyForm);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [showInactive, setShowInactive] = useState(false);
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const loadProducts = useCallback(async (selectedBranch?: string) => {
+    const query = selectedBranch ? `?branch_id=${encodeURIComponent(selectedBranch)}` : "";
+    const result = await apiFetch<{
+      products: Product[];
+      branches: Branch[];
+      categories: Category[];
+      branch_id: string;
+      role: string;
+    }>(`/api/products${query}`);
+
+    setProducts(result.products || []);
+    setBranches(result.branches || []);
+    setCategories(result.categories || []);
+    setBranchId(result.branch_id || selectedBranch || "");
+    setRole(result.role || "");
+  }, []);
+
+  async function loadAllCategories() {
+    try {
+      const result = await apiFetch<{ categories: Category[] }>("/api/products/categories");
+      setCategories(result.categories || []);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to load categories."
+      );
+    }
+  }
+
+  async function addCategory(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const name = categoryName.trim();
+
+    if (!name) {
+      setError("Please enter a category name.");
+      return;
+    }
+
+    try {
+      setCategorySaving(true);
+      setError("");
+      setSuccess("");
+
+      await apiFetch("/api/products/categories", {
+        method: "POST",
+        body: JSON.stringify({ category_name: name }),
+      });
+
+      setCategoryName("");
+      await loadProducts(branchId);
+      await loadAllCategories();
+
+      setSuccess("Category added successfully.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to add category."
+      );
+    } finally {
+      setCategorySaving(false);
+    }
+  }
+
+  async function updateCategory(
+    category: Category,
+    updates: { category_name?: string; is_active?: boolean }
+  ) {
+    try {
+      setCategorySaving(true);
+      setError("");
+      setSuccess("");
+
+      await apiFetch(`/api/products/categories/${category.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(updates),
+      });
+
+      await loadProducts(branchId);
+      await loadAllCategories();
+
+      setSuccess("Category updated successfully.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to update category."
+      );
+    } finally {
+      setCategorySaving(false);
+    }
+  }
+  useEffect(() => {
+    const timer = window.setTimeout(async () => {
+      try {
+        setLoading(true);
+        setError("");
+        await loadProducts();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error("Products loading error:", err);
+        setError(message);
+      } finally {
+        setLoading(false);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadProducts]);
+
+  function updateField(field: keyof typeof emptyForm, value: string) {
+    setForm((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
+  }
+
+  function openAddForm() {
+    setEditingId(null);
+    setForm(emptyForm);
+    setError("");
+    setSuccess("");
+    setShowForm(true);
+  }
+
+  function openEditForm(product: Product) {
+    setEditingId(product.id);
+
+    setForm({
+      product_code: product.product_code || "",
+      product_name: product.product_name || "",
+      barcode: product.barcode || "",
+      brand: product.brand || "",
+      model: product.model || "",
+      category_id: product.category_id || "",
+      selling_price: String(product.selling_price),
+    });
+
+    setError("");
+    setSuccess("");
+    setShowForm(true);
+  }
+
+  async function saveProduct(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!form.product_code.trim()) {
+      setError("Product code is required.");
+      return;
+    }
+
+    if (!form.product_name.trim()) {
+      setError("Product name is required.");
+      return;
+    }
+
+    if (
+      form.selling_price.trim() === "" ||
+      !Number.isFinite(Number(form.selling_price)) ||
+      Number(form.selling_price) < 0
+    ) {
+      setError("Please enter a valid selling price.");
+      return;
+    }
+
+    if (!branchId) {
+      setError("Please select a branch.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setError("");
+      setSuccess("");
+
+      const payload = {
+        ...form,
+        product_code: form.product_code.trim(),
+        product_name: form.product_name.trim(),
+        barcode: form.barcode.trim() || null,
+        brand: form.brand.trim() || null,
+        model: form.model.trim() || null,
+        category_id: form.category_id || null,
+        selling_price: Number(form.selling_price),
+        ...(!editingId ? { branch_id: branchId } : {}),
+      };
+
+      const url = editingId
+        ? `/api/products/${editingId}`
+        : "/api/products";
+
+      await apiFetch(url, {
+        method: editingId ? "PATCH" : "POST",
+        body: JSON.stringify(payload),
+      });
+
+      setShowForm(false);
+      setEditingId(null);
+      setForm(emptyForm);
+
+      setSuccess(
+        editingId
+          ? "Product updated successfully."
+          : "Product added successfully."
+      );
+
+      await loadProducts(branchId);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to save product."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleProduct(product: Product) {
+    const action = product.is_active ? "deactivate" : "reactivate";
+
+    if (
+      !window.confirm(
+        `Are you sure you want to ${action} "${product.product_name}"?`
+      )
+    ) {
+      return;
+    }
+
+    try {
+      setError("");
+      setSuccess("");
+
+      await apiFetch(`/api/products/${product.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          is_active: !product.is_active,
+        }),
+      });
+
+      setSuccess(
+        product.is_active
+          ? "Product deactivated successfully."
+          : "Product reactivated successfully."
+      );
+
+      await loadProducts(branchId);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to update product status."
+      );
+    }
+  }
+
+  async function changeBranch(id: string) {
+    try {
+      setLoading(true);
+      setError("");
+      setSuccess("");
+      setShowForm(false);
+      setBranchId(id);
+
+      await loadProducts(id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to change branch.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const filteredProducts = useMemo(() => {
+    const term = search.toLowerCase().trim();
+
+    return products.filter((product) => {
+      const matchesStatus = showInactive || product.is_active;
+
+      const category = categories.find(
+        (item) => item.id === product.category_id
+      );
+
+      const matchesCategory =
+        !categoryFilter || product.category_id === categoryFilter;
+
+      const matchesSearch = [
+        product.product_code,
+        product.product_name,
+        product.barcode,
+        product.brand,
+        product.model,
+        category?.category_name,
+      ].some((value) => (value || "").toLowerCase().includes(term));
+
+      return matchesStatus && matchesCategory && matchesSearch;
+    });
+  }, [products, search, categoryFilter, showInactive, categories]);
+
+  if (loading) {
+    return <div className="products-page">Loading products...</div>;
+  }
+
+  return (
+    <div className="products-page">
+      <div className="products-header">
+        <div>
+          <h1>Products & Inventory</h1>
+          <p>Manage your product catalogue and branch stock.</p>
+        </div>
+
+        <div className="products-header-actions">
+  <span className="products-role">{role.toUpperCase()}</span>
+
+  <button
+    type="button"
+    className="product-add-btn"
+    onClick={() => {
+      setShowCategoryManager(!showCategoryManager);
+      setError("");
+      setSuccess("");
+      if (!showCategoryManager) {
+        loadAllCategories().catch((err) =>
+          setError(err.message || "Unable to load categories.")
+        );
+      }
+    }}
+  >
+    {showCategoryManager ? "Close Categories" : "Manage Categories"}
+  </button>
+
+  <button className="product-add-btn" onClick={openAddForm}>
+    + Add Product
+  </button>
+</div>
+      </div>
+
+      {error && <div className="product-error">{error}</div>}
+      {success && <div className="product-success">{success}</div>}
+
+      <div className="product-toolbar">
+        <label className="product-branch-field">
+          Branch
+          <select
+            value={branchId}
+            disabled={role === "admin"}
+            onChange={(e) => changeBranch(e.target.value)}
+          >
+            {branches.map((branch) => (
+              <option key={branch.id} value={branch.id}>
+                {branch.branch_code} - {branch.branch_name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="product-search-field">
+          Search Products
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Code, name, barcode, brand or model..."
+          />
+        </label>
+
+        <label className="product-category-field">
+          Category
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+          >
+            <option value="">All Categories</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.category_name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="product-inactive-filter">
+          <input
+            type="checkbox"
+            checked={showInactive}
+            onChange={(e) => setShowInactive(e.target.checked)}
+          />
+          Show inactive
+        </label>
+      </div>
+{showCategoryManager && (
+  <div className="product-form-card">
+    <div className="product-form-heading">
+      <h2>Manage Categories</h2>
+      <span>{categories.length} categories</span>
+    </div>
+
+    <form onSubmit={addCategory} className="category-add-form">
+      <label>
+        New Category Name
+        <input
+          value={categoryName}
+          onChange={(e) => setCategoryName(e.target.value)}
+          placeholder="Enter new category name"
+          maxLength={100}
+          required
+        />
+      </label>
+
+      <button
+        type="submit"
+        className="product-save-btn"
+        disabled={categorySaving}
+      >
+        {categorySaving ? "Saving..." : "+ Add Category"}
+      </button>
+    </form>
+
+    <div className="products-table-wrap">
+      <table className="products-table">
+        <thead>
+          <tr>
+            <th>Category Name</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {categories.map((category) => (
+            <tr key={category.id}>
+              <td>{category.category_name}</td>
+
+              <td>
+                <span
+                  className={
+                    category.is_active
+                      ? "product-status-active"
+                      : "product-status-inactive"
+                  }
+                >
+                  {category.is_active ? "Active" : "Inactive"}
+                </span>
+              </td>
+
+              <td>
+                <div className="product-row-actions">
+                  <button
+                    type="button"
+                    disabled={categorySaving}
+                    onClick={() => {
+                      const newName = window.prompt(
+                        "Enter new category name:",
+                        category.category_name
+                      );
+
+                      if (
+                        newName !== null &&
+                        newName.trim() &&
+                        newName.trim() !== category.category_name
+                      ) {
+                        updateCategory(category, {
+                          category_name: newName.trim(),
+                        });
+                      }
+                    }}
+                  >
+                    Rename
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={categorySaving}
+                    onClick={() => {
+                      const action = category.is_active
+                        ? "deactivate"
+                        : "activate";
+
+                      if (
+                        window.confirm(
+                          `Are you sure you want to ${action} "${category.category_name}"?`
+                        )
+                      ) {
+                        updateCategory(category, {
+                          is_active: !category.is_active,
+                        });
+                      }
+                    }}
+                  >
+                    {category.is_active ? "Deactivate" : "Activate"}
+                  </button>
+                </div>
+              </td>
+            </tr>
+          ))}
+
+          {categories.length === 0 && (
+            <tr>
+              <td colSpan={3} className="product-empty">
+                No categories found.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  </div>
+)}
+      {showForm && (
+        <div className="product-form-card">
+          <div className="product-form-heading">
+            <h2>{editingId ? "Edit Product" : "Add New Product"}</h2>
+
+            <button
+              type="button"
+              className="product-close-btn"
+              onClick={() => {
+                setShowForm(false);
+                setEditingId(null);
+                setForm(emptyForm);
+                setError("");
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+
+          <form onSubmit={saveProduct}>
+            <div className="product-form-grid">
+              <label>
+                Product Code *
+                <input
+                  value={form.product_code}
+                  onChange={(e) => updateField("product_code", e.target.value)}
+                  placeholder="e.g. MT-00010"
+                  required
+                />
+              </label>
+
+              <label>
+                Product Name *
+                <input
+                  value={form.product_name}
+                  onChange={(e) => updateField("product_name", e.target.value)}
+                  placeholder="Enter product name"
+                  required
+                />
+              </label>
+
+              <label>
+                Barcode (Optional)
+                <input
+                  value={form.barcode}
+                  onChange={(e) => updateField("barcode", e.target.value)}
+                  placeholder="Scan or enter barcode"
+                />
+              </label>
+
+              <label>
+                Brand
+                <input
+                  value={form.brand}
+                  onChange={(e) => updateField("brand", e.target.value)}
+                  placeholder="e.g. Samsung"
+                />
+              </label>
+
+              <label>
+                Phone Model
+                <input
+                  value={form.model}
+                  onChange={(e) => updateField("model", e.target.value)}
+                  placeholder="e.g. Galaxy A15"
+                />
+              </label>
+
+              <label>
+                Category
+                <select
+                  value={form.category_id}
+                  onChange={(e) => updateField("category_id", e.target.value)}
+                >
+                  <option value="">Select category (Optional)</option>
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.category_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                Selling Price (₹) *
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.selling_price}
+                  onChange={(e) =>
+                    updateField("selling_price", e.target.value)
+                  }
+                  placeholder="0.00"
+                  required
+                />
+              </label>
+
+              <div className="product-stock-note">
+                <strong>Opening Stock: 0</strong>
+                <small>
+                  Stock will be added through Purchases to maintain purchase
+                  history and stock records.
+                </small>
+              </div>
+            </div>
+
+            <div className="product-form-actions">
+              <button
+                type="submit"
+                className="product-save-btn"
+                disabled={saving}
+              >
+                {saving
+                  ? "Saving..."
+                  : editingId
+                    ? "Update Product"
+                    : "Save Product"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <div className="products-table-card">
+        <div className="products-table-heading">
+          <h2>Product Catalogue</h2>
+          <span>{filteredProducts.length} products</span>
+        </div>
+
+        <div className="products-table-wrap">
+          <table className="products-table">
+            <thead>
+              <tr>
+                <th>Product Code</th>
+                <th>Product Details</th>
+                <th>Barcode</th>
+                <th>Category</th>
+                <th>Selling Price</th>
+                <th>Stock</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {filteredProducts.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="product-empty">
+                    No products found.
+                  </td>
+                </tr>
+              ) : (
+                filteredProducts.map((product) => {
+                  const category = categories.find(
+                    (item) => item.id === product.category_id
+                  );
+
+                  return (
+                    <tr key={product.id}>
+                      <td>{product.product_code}</td>
+
+                      <td>
+                        <strong>{product.product_name}</strong>
+                        <small>
+                          {[product.brand, product.model]
+                            .filter(Boolean)
+                            .join(" • ") || "—"}
+                        </small>
+                      </td>
+
+                      <td>{product.barcode || "—"}</td>
+                      <td>{category?.category_name || "—"}</td>
+                      <td>₹{product.selling_price.toFixed(2)}</td>
+
+                      <td>
+                        <strong>{product.stock}</strong>
+                        {product.stock <= product.low_stock_level && (
+                          <small className="product-low-stock">
+                            Low stock
+                          </small>
+                        )}
+                      </td>
+
+                      <td>
+                        <span
+                          className={
+                            product.is_active
+                              ? "product-status-active"
+                              : "product-status-inactive"
+                          }
+                        >
+                          {product.is_active ? "Active" : "Inactive"}
+                        </span>
+                      </td>
+
+                      <td>
+                        <div className="product-row-actions">
+                          <button
+                            type="button"
+                            onClick={() => openEditForm(product)}
+                          >
+                            Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            className={
+                              product.is_active
+                                ? "product-deactivate-btn"
+                                : "product-reactivate-btn"
+                            }
+                            onClick={() => toggleProduct(product)}
+                          >
+                            {product.is_active ? "Deactivate" : "Reactivate"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
