@@ -114,3 +114,39 @@ Do these steps on the shop server / owner PC when ready to automate daily backup
    - Start in: `C:\AIProjects\Mobile Touch\Mobile Touch`
 5. **Environment:** Ensure `DATABASE_URL` (or `NATIVE_DATABASE_URL`) and `BACKUP_ARCHIVE_PASSWORD` are set in `apps/api/.env` or in the Windows account's environment variables.
 6. Right-click the task -> **Run** once manually and confirm a `.dump.7z` and `.sha256` appear in `backups/`.
+
+---
+
+## 5. Free Automated Nightly Backup on GitHub Actions
+
+The workflow [.github/workflows/db-backup.yml](file:///c:/AIProjects/Mobile%20Touch/Mobile%20Touch/.github/workflows/db-backup.yml) runs automatically every night at **02:00 IST** (`cron: "30 20 * * *"` UTC) and also supports a manual **Run workflow** button. It installs a `pg_dump` client matching Supabase's PostgreSQL major version, encrypts the dump with **7-Zip AES-256**, and uploads only the encrypted `.dump.7z` + `.sha256` artifact with **30-day retention**.
+
+### Step 1: Add the Two Required Secrets in GitHub
+
+1. Open your **private** GitHub repository → **Settings** → **Secrets and variables** → **Actions**.
+2. Click **New repository secret** and add:
+   - **`SUPABASE_DB_URL`**: Your Supabase **Session Pooler** (port `5432`) or **Direct** PostgreSQL connection string. **Do not** use the Transaction Pooler (port `6543`).
+   - **`BACKUP_PASSWORD`**: A strong password used to encrypt the `.7z` backup with AES-256. Save this password in a safe place (you will need it to decrypt any backup).
+3. Go to **Actions** → **Nightly Database Backup** → **Run workflow** to test it immediately. If anything fails, GitHub marks the run red and emails the repository owner.
+
+### Step 2: Download and Decrypt a GitHub Actions Backup
+
+1. In GitHub, open **Actions** → **Nightly Database Backup** → click the run you want.
+2. Under **Artifacts**, download **`mobile-touch-backup-YYYYMMDD`** (this downloads a zip containing `mobile-touch-backup-YYYYMMDD.dump.7z` and `.sha256`).
+3. Unzip the downloaded artifact, verify the `.7z` checksum, and decrypt with `7z`:
+
+   ```powershell
+   Get-Content mobile-touch-backup-YYYYMMDD.dump.7z.sha256
+   Get-FileHash mobile-touch-backup-YYYYMMDD.dump.7z -Algorithm SHA256
+
+   # Extract to a temporary folder (7-Zip will prompt for BACKUP_PASSWORD)
+   7z x mobile-touch-backup-YYYYMMDD.dump.7z -oC:\temp\mt-restore
+   ```
+
+### Step 3: Restore into a NEW Empty Database First
+
+**Never restore over live data.** Follow **Section 3 (Safe Restore Procedure)** above to:
+1. Create a fresh empty database (`createdb -U postgres mobile_touch_restore_verify`).
+2. Run `pg_restore --no-owner --no-acl --dbname=mobile_touch_restore_verify C:\temp\mt-restore\mobile-touch-backup-YYYYMMDD.dump`.
+3. Verify row counts on key tables before considering any switch.
+

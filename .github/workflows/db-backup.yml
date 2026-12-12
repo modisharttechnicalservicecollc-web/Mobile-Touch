@@ -1,0 +1,124 @@
+name: Nightly Database Backup
+
+on:
+  schedule:
+    # 02:00 IST == 20:30 UTC
+    - cron: "30 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Encrypted pg_dump Backup
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Set IST backup date
+        id: meta
+        run: |
+          BACKUP_DATE="$(TZ=Asia/Kolkata date +%Y%m%d)"
+          echo "BACKUP_DATE=$BACKUP_DATE" >> "$GITHUB_ENV"
+
+      - name: Validate secrets and install matching PostgreSQL client + 7-Zip
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${SUPABASE_DB_URL}" ]; then
+            echo "::error::Missing required GitHub Actions secret: SUPABASE_DB_URL"
+            exit 1
+          fi
+          if [ -z "${BACKUP_PASSWORD}" ]; then
+            echo "::error::Missing required GitHub Actions secret: BACKUP_PASSWORD"
+            exit 1
+          fi
+
+          # Reject Supabase transaction pooler (port 6543 / pgbouncer=true) without printing the URL
+          if echo "${SUPABASE_DB_URL}" | grep -qE '(:6543(/|\?|$)|pgbouncer=true)'; then
+            echo "::error::SUPABASE_DB_URL appears to use the transaction pooler (port 6543). Use the session pooler (port 5432) or direct connection string."
+            exit 1
+          fi
+
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client p7zip-full curl ca-certificates gnupg
+
+          # Detect Supabase PostgreSQL server major version
+          SERVER_VERSION_NUM="$(PGCONNECT_TIMEOUT=15 psql "${SUPABASE_DB_URL}" -tAc "SHOW server_version_num;" 2>/dev/null | tr -d '[:space:]')"
+          if ! [[ "${SERVER_VERSION_NUM}" =~ ^[0-9]+$ ]]; then
+            echo "::error::Unable to connect to PostgreSQL to detect server version."
+            exit 1
+          fi
+          SERVER_MAJOR=$(( SERVER_VERSION_NUM / 10000 ))
+          PG_DUMP_MAJOR="$(pg_dump --version | sed -nE 's/.* ([0-9]+)\..*/\1/p' | head -n1)"
+
+          echo "Detected PostgreSQL server major version: ${SERVER_MAJOR}"
+          echo "Default pg_dump major version: ${PG_DUMP_MAJOR}"
+
+          PG_DUMP_BIN="$(command -v pg_dump)"
+          if [ -z "${PG_DUMP_MAJOR}" ] || [ "${PG_DUMP_MAJOR}" -lt "${SERVER_MAJOR}" ]; then
+            echo "Installing postgresql-client-${SERVER_MAJOR} from PGDG to match server major version..."
+            sudo install -d /usr/share/postgresql-common/pgdg
+            sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+            CODENAME="$(. /etc/os-release && echo "${VERSION_CODENAME}")"
+            echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq "postgresql-client-${SERVER_MAJOR}"
+            PG_DUMP_BIN="/usr/lib/postgresql/${SERVER_MAJOR}/bin/pg_dump"
+          fi
+
+          if [ ! -x "${PG_DUMP_BIN}" ]; then
+            echo "::error::Matching pg_dump binary not found for PostgreSQL ${SERVER_MAJOR}."
+            exit 1
+          fi
+
+          echo "PG_DUMP_BIN=${PG_DUMP_BIN}" >> "$GITHUB_ENV"
+
+      - name: Run pg_dump and encrypt with AES-256
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p backup-work backup-out
+          DUMP_NAME="mobile-touch-backup-${BACKUP_DATE}.dump"
+          DUMP_PATH="backup-work/${DUMP_NAME}"
+          SHA_PATH="backup-work/${DUMP_NAME}.sha256"
+          ENC_NAME="${DUMP_NAME}.7z"
+          ENC_PATH="backup-out/${ENC_NAME}"
+          ENC_SHA_PATH="backup-out/${ENC_NAME}.sha256"
+
+          # Run pg_dump without ever printing connection string
+          if ! PGCONNECT_TIMEOUT=15 "${PG_DUMP_BIN}" --format=custom --no-owner --no-acl --file "${DUMP_PATH}" "${SUPABASE_DB_URL}" 2>backup-work/pg_dump.err; then
+            echo "::error::pg_dump failed. Check SUPABASE_DB_URL (session pooler) and database reachability."
+            rm -f backup-work/pg_dump.err "${DUMP_PATH}"
+            exit 1
+          fi
+          rm -f backup-work/pg_dump.err
+
+          (cd backup-work && sha256sum "${DUMP_NAME}" > "${DUMP_NAME}.sha256")
+
+          # Encrypt with 7-Zip AES-256 (including header encryption -mhe=on)
+          if ! 7z a -t7z -mhe=on -mx=5 -p"${BACKUP_PASSWORD}" "${ENC_PATH}" "${DUMP_PATH}" "${SHA_PATH}" >/dev/null 2>&1; then
+            echo "::error::7-Zip AES-256 encryption failed."
+            rm -rf backup-work backup-out
+            exit 1
+          fi
+
+          # Remove unencrypted dump immediately
+          rm -rf backup-work
+
+          (cd backup-out && sha256sum "${ENC_NAME}" > "${ENC_NAME}.sha256")
+          echo "Encrypted backup created: ${ENC_NAME}"
+
+      - name: Upload encrypted backup artifact (30-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-touch-backup-${{ env.BACKUP_DATE }}
+          path: backup-out/
+          retention-days: 30
+          if-no-files-found: error
