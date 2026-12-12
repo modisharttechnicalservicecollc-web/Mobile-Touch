@@ -27,6 +27,7 @@ const auditLogRoutes = require("./routes/auditLogs");
 const brandingRoutes = require("./routes/branding");
 const searchRoutes = require("./routes/search");
 const publicBillRoutes = require("./routes/publicBills");
+const reportRoutes = require("./routes/reports");
 
 const app = express();
 if (process.env.NODE_ENV === "production") {
@@ -42,6 +43,7 @@ const defaultDevelopmentOrigins = "http://localhost:5173,http://127.0.0.1:5173";
 const allowedOrigins = new Set(
   [
     ...(process.env.CORS_ORIGINS || (process.env.NODE_ENV === "production" ? "" : defaultDevelopmentOrigins)).split(","),
+    process.env.APP_PUBLIC_URL || "",
     process.env.RENDER_EXTERNAL_URL || "",
   ]
     .map((origin) => origin.trim().replace(/\/+$/, ""))
@@ -51,6 +53,13 @@ const allowedOrigins = new Set(
 // CSP is disabled here because SERVE_WEB=true serves the React app that connects
 // to configurable Supabase/API origins and opens a print-invoice popup window.
 app.use(helmet({ contentSecurityPolicy: false }));
+
+// Prevent search indexing and referrer leakage on public shared bill routes
+app.use(["/bill", "/api/public"], (req, res, next) => {
+  res.setHeader("X-Robots-Tag", "noindex");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  next();
+});
 
 app.use(
   cors((req, callback) => {
@@ -86,6 +95,7 @@ app.use("/api/audit-logs", auditLogRoutes);
 app.use("/api/branding", brandingRoutes);
 app.use("/api/search", searchRoutes);
 app.use("/api/public", publicBillRoutes);
+app.use("/api/reports", reportRoutes);
 
 if (SERVE_WEB) {
   app.use(express.static(WEB_DIST, { index: false }));
@@ -152,7 +162,11 @@ app.use((err, req, res, next) => {
   });
 });
 
-// Start server
-app.listen(PORT, () => {
-  console.log("Mobile Touch API running on port " + PORT);
-});
+// Start server when executed directly (allows importing app in tests)
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log("Mobile Touch API running on port " + PORT);
+  });
+}
+
+module.exports = app;

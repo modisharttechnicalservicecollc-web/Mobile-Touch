@@ -1,0 +1,80 @@
+name: Owner Daily Summary Email
+
+on:
+  schedule:
+    # 08:00 IST == 02:30 UTC
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  send-summary:
+    name: Trigger Daily Summary Email
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Wake server (/api/health) and trigger /api/reports/daily-summary
+        env:
+          APP_PUBLIC_URL: ${{ secrets.APP_PUBLIC_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${APP_PUBLIC_URL}" ] || [ -z "${CRON_SECRET}" ]; then
+            echo "::error::Missing APP_PUBLIC_URL or CRON_SECRET GitHub Actions secret."
+            exit 1
+          fi
+
+          BASE_URL="${APP_PUBLIC_URL%/}"
+          HEALTH_URL="${BASE_URL}/api/health"
+          SUMMARY_URL="${BASE_URL}/api/reports/daily-summary"
+
+          # 1. Poll /api/health every 20s for up to 3 minutes (10 attempts: 0s..180s)
+          HEALTH_OK=0
+          for attempt in $(seq 1 10); do
+            STATUS="$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 "${HEALTH_URL}" || echo "000")"
+            if [ "${STATUS}" = "200" ]; then
+              echo "Server is healthy (attempt ${attempt}/10)."
+              HEALTH_OK=1
+              break
+            fi
+            echo "Health check attempt ${attempt}/10 returned HTTP ${STATUS}."
+            if [ "${attempt}" -lt 10 ]; then
+              sleep 20
+            fi
+          done
+
+          if [ "${HEALTH_OK}" -ne 1 ]; then
+            echo "::error::Server did not respond with HTTP 200 on /api/health within 3 minutes."
+            exit 1
+          fi
+
+          # 2. Call /api/reports/daily-summary, retrying up to 3 times, 30s apart
+          SUMMARY_OK=0
+          LAST_STATUS="000"
+          for attempt in $(seq 1 3); do
+            LAST_STATUS="$(curl -sS -o /tmp/summary_resp.txt -w "%{http_code}" \
+              --max-time 35 \
+              -X POST \
+              -H "x-cron-secret: ${CRON_SECRET}" \
+              "${SUMMARY_URL}" || echo "000")"
+
+            if [ "${LAST_STATUS}" = "200" ]; then
+              echo "Daily summary triggered successfully on attempt ${attempt}/3 (HTTP 200)."
+              SUMMARY_OK=1
+              break
+            fi
+
+            echo "Summary attempt ${attempt}/3 failed with HTTP ${LAST_STATUS}."
+            if [ "${attempt}" -lt 3 ]; then
+              sleep 30
+            fi
+          done
+
+          if [ "${SUMMARY_OK}" -ne 1 ]; then
+            echo "::error::Daily summary request failed after 3 attempts (last HTTP ${LAST_STATUS})."
+            cat /tmp/summary_resp.txt || true
+            exit 1
+          fi

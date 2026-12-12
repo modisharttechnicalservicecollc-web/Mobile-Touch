@@ -21,6 +21,16 @@ services:
         value: Asia/Kolkata
       - key: CORS_ORIGINS
         sync: false
+      - key: APP_PUBLIC_URL
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+      - key: EMAIL_API_KEY
+        sync: false
+      - key: OWNER_REPORT_EMAIL
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
       - key: VITE_SUPABASE_URL
         sync: false
       - key: VITE_SUPABASE_PUBLISHABLE_KEY

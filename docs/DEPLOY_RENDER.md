@@ -63,6 +63,11 @@ Render will prompt you for the secret/dashboard variables listed in `render.yaml
 | `VITE_SUPABASE_URL` | Same value as `SUPABASE_URL` |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Same value as `SUPABASE_PUBLISHABLE_KEY` |
 | `CORS_ORIGINS` | Your Render URL once created, e.g. `https://mobile-touch.onrender.com` (no trailing slash) |
+| `APP_PUBLIC_URL` | Public app URL for WhatsApp links & emails (e.g. `https://app.yourdomain.com`, or leave blank to use `RENDER_EXTERNAL_URL`) |
+| `CRON_SECRET` | Random secret string protecting the daily summary email endpoint (see `docs/DAILY_SUMMARY.md`) |
+| `EMAIL_API_KEY` | Resend or Brevo API key for owner daily summary emails |
+| `OWNER_REPORT_EMAIL` | Owner email address to receive the daily summary |
+| `EMAIL_FROM` | Verified sender email address (e.g. `Mobile Touch <reports@yourdomain.com>`) |
 
 These values are already pre-filled in `render.yaml`:
 - `SERVE_WEB=true`
@@ -104,3 +109,16 @@ Render's free plan sleeps after 15 minutes of inactivity, which makes the first 
    - **URL (or IP):** `https://<your-service>.onrender.com/api/health`
    - **Monitoring Interval:** `10 minutes` (or `5 minutes`)
 3. Save the monitor. It will ping `/api/health` automatically so the service stays awake.
+
+---
+
+## Step 6: Adding a Custom Domain Later (e.g. `app.yourdomain.com`)
+
+1. In Render, open your `mobile-touch` service → **Settings** → **Custom Domains** → **Add Custom Domain**.
+2. Enter your domain (for example `app.yourdomain.com`). Render will show a **CNAME** (or **A** record for apex domains) to add at your domain registrar/DNS provider (such as Cloudflare, Namecheap, or GoDaddy).
+3. Add the DNS record at your registrar, then return to Render and click **Verify**. Render issues a free SSL certificate automatically once DNS propagates.
+4. Update these environment variables in Render:
+   - `APP_PUBLIC_URL=https://app.yourdomain.com` (no trailing slash)
+   - `CORS_ORIGINS=https://app.yourdomain.com,https://<your-service>.onrender.com`
+5. In **Supabase Dashboard → Authentication → URL Configuration**, add `https://app.yourdomain.com` to **Site URL** and **Redirect URLs**.
+6. Trigger a manual deploy (or save env vars in Render) so the new `APP_PUBLIC_URL` and `CORS_ORIGINS` take effect for CORS, WhatsApp bill links, and daily summary emails.

@@ -124,17 +124,22 @@ function setupShareApp({ profile, sale, tokens = [] }) {
   return { app, inserted, updated, tokens, publicBills };
 }
 
-async function request(app, method, url, { auth = true } = {}) {
+async function request(app, method, url, { auth = true, headers = {} } = {}) {
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address();
   try {
     const res = await fetch(`http://127.0.0.1:${port}${url}`, {
       method,
-      headers: auth ? { Authorization: "Bearer good-token" } : {},
+      headers: {
+        ...(auth ? { Authorization: "Bearer good-token" } : {}),
+        ...headers,
+      },
     });
-    const json = await res.json();
-    return { status: res.status, json };
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { json = null; }
+    return { status: res.status, json, text, headers: res.headers };
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -166,18 +171,25 @@ test("WhatsApp share: creates hashed token + audit log, serves public bill, and 
     tokens,
   });
 
-  // 1. Create share link
-  const shareRes = await request(ctx.app, "POST", `/api/sales/${SALE_ID}/share`);
+  // 1. Create share link (must use APP_PUBLIC_URL, never Host header)
+  const prevAppUrl = process.env.APP_PUBLIC_URL;
+  process.env.APP_PUBLIC_URL = "https://shop.mobiletouch.example";
+  const shareRes = await request(ctx.app, "POST", `/api/sales/${SALE_ID}/share`, {
+    headers: { Host: "evil-attacker.example" },
+  });
+  process.env.APP_PUBLIC_URL = prevAppUrl || "";
   assert.equal(shareRes.status, 201);
-  assert.ok(shareRes.json.data.share_path.startsWith("/bill/"));
+  assert.ok(shareRes.json.data.share_url.startsWith("https://shop.mobiletouch.example/bill/"));
+  assert.ok(!shareRes.json.data.share_url.includes("evil-attacker"));
   const rawToken = shareRes.json.data.share_path.replace("/bill/", "");
   assert.notEqual(tokens[0].token_hash, rawToken);
   assert.ok(ctx.inserted.some((i) => i.table === "audit_logs" && i.payload.action === "invoice_share_created"));
 
-  // 2. Public view works without auth and includes cancellation status, no cost/staff fields
+  // 2. Public view works without auth, masks mobile to last 4 digits, includes cancellation status, no cost/staff fields
   const pubRes = await request(ctx.app, "GET", `/api/public/bill/${rawToken}`, { auth: false });
   assert.equal(pubRes.status, 200);
   assert.equal(pubRes.json.data.sale.invoice_number, "MT-0042");
+  assert.equal(pubRes.json.data.sale.customer_mobile, "******3210");
   assert.equal(pubRes.json.data.sale.status, "cancelled");
   assert.equal(pubRes.json.data.sale.created_by, undefined);
   assert.equal(pubRes.json.data.items[0].purchase_price, undefined);
@@ -222,4 +234,19 @@ test("WhatsApp share: branch scope enforced and staff cannot revoke; public endp
   staffCtx.publicBills.publicBillHits.set("127.0.0.1", { count: 60, resetAt: Date.now() + 60000 });
   const rateRes = await request(staffCtx.app, "GET", "/api/public/bill/some_valid_looking_token_12345", { auth: false });
   assert.equal(rateRes.status, 429);
+});
+
+test("SERVE_WEB=true serves index.html for /bill/:token deep links with X-Robots-Tag and Referrer-Policy", async () => {
+  const prevServeWeb = process.env.SERVE_WEB;
+  process.env.SERVE_WEB = "true";
+  const indexPath = path.resolve(__dirname, "../index.js");
+  delete require.cache[indexPath];
+  const app = require("../index.js");
+  process.env.SERVE_WEB = prevServeWeb || "";
+
+  const res = await request(app, "GET", "/bill/deep_link_token_1234567890", { auth: false });
+  assert.equal(res.status, 200);
+  assert.match(res.text, /<div id="root">/i);
+  assert.equal(res.headers.get("x-robots-tag"), "noindex");
+  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
 });

@@ -435,8 +435,10 @@ router.post(
       const configuredOrigin = (
         process.env.APP_PUBLIC_URL ||
         process.env.RENDER_EXTERNAL_URL ||
-        (req.get("host") ? `${req.protocol}://${req.get("host")}` : "")
-      ).replace(/\/+$/, "");
+        ""
+      )
+        .trim()
+        .replace(/\/+$/, "");
 
       const sharePath = `/bill/${rawToken}`;
       const shareUrl = configuredOrigin ? `${configuredOrigin}${sharePath}` : sharePath;

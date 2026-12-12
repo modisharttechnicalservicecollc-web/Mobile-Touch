@@ -89,6 +89,7 @@ export default function Settings({
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingBranch, setSavingBranch] = useState(false);
+  const [sendingSummaryTest, setSendingSummaryTest] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -296,6 +297,22 @@ export default function Settings({
     } finally { setResettingBusinessData(false); }
   }
 
+  async function sendTestSummary() {
+    setError("");
+    setMessage("");
+    try {
+      setSendingSummaryTest(true);
+      const res = await apiFetch<{ date?: string }>("/api/reports/daily-summary/test", {
+        method: "POST",
+      });
+      setMessage(`Test daily summary email sent for ${res.date || "yesterday"}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to send test summary email.");
+    } finally {
+      setSendingSummaryTest(false);
+    }
+  }
+
   if (loading) return <div className="module-card module-empty">Loading settings…</div>;
   if (!profile) return <div className="module-card module-alert module-error">{error || "Unable to load settings."}</div>;
 
@@ -316,6 +333,27 @@ export default function Settings({
           <div className="module-actions"><button className="module-secondary" disabled={savingPassword}>{savingPassword ? "Updating…" : "Update Password"}</button></div>
         </form>
       </section>
+
+      {profile.role === "owner" && (
+        <section className="module-card">
+          <div className="module-heading">
+            <div>
+              <h2>Owner Daily Summary Email</h2>
+              <p>Send a test email of yesterday&apos;s per-branch summary to OWNER_REPORT_EMAIL.</p>
+            </div>
+          </div>
+          <div className="module-actions">
+            <button
+              type="button"
+              className="module-secondary"
+              disabled={sendingSummaryTest}
+              onClick={() => void sendTestSummary()}
+            >
+              {sendingSummaryTest ? "Sending…" : "Send test summary"}
+            </button>
+          </div>
+        </section>
+      )}
 
       {profile.role === "owner" && <section className="module-card settings-danger-zone">
         <div className="module-heading"><div><h2>Danger Zone</h2><p>Use this only when permanently clearing business transaction data.</p></div></div>

@@ -12,6 +12,13 @@ function hashShareToken(token) {
   return crypto.createHash("sha256").update(String(token)).digest("hex");
 }
 
+function maskMobile(mobile) {
+  const digits = String(mobile || "").replace(/\D/g, "");
+  if (!digits) return null;
+  if (digits.length <= 4) return digits;
+  return `${"*".repeat(digits.length - 4)}${digits.slice(-4)}`;
+}
+
 function publicBillRateLimit(req, res, next) {
   const key = req.ip || "anonymous";
   const now = Date.now();
@@ -94,7 +101,10 @@ router.get("/bill/:token", publicBillRateLimit, async (req, res) => {
     return sendSuccess(res, {
       message: "Shared bill loaded.",
       data: {
-        sale: saleResult.data,
+        sale: {
+          ...saleResult.data,
+          customer_mobile: maskMobile(saleResult.data.customer_mobile),
+        },
         items: itemsResult.data || [],
         branch: branchResult.data || null,
       },

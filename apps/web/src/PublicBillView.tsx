@@ -68,6 +68,21 @@ export default function PublicBillView({
   const [branch, setBranch] = useState<SharedBranch | null>(null);
 
   useEffect(() => {
+    const robotsMeta = document.createElement("meta");
+    robotsMeta.name = "robots";
+    robotsMeta.content = "noindex,nofollow";
+    const referrerMeta = document.createElement("meta");
+    referrerMeta.name = "referrer";
+    referrerMeta.content = "no-referrer";
+    document.head.appendChild(robotsMeta);
+    document.head.appendChild(referrerMeta);
+    return () => {
+      robotsMeta.remove();
+      referrerMeta.remove();
+    };
+  }, []);
+
+  useEffect(() => {
     let active = true;
 
     async function load() {
