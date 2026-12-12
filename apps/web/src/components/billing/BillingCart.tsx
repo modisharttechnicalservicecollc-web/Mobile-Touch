@@ -47,7 +47,15 @@ export function BillingCart({
             Update Quantity
           </button>
 
-          <p>Amount: &#8377;{(item.product.price * item.quantity).toFixed(2)}</p>
+          <p>
+            Amount:{" "}
+            {new Intl.NumberFormat("en-IN", {
+              style: "currency",
+              currency: "INR",
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            }).format(item.product.price * item.quantity)}
+          </p>
 
           <div className="warranty-control">
             <label className="warranty-toggle">

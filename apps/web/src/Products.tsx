@@ -732,15 +732,19 @@ const [categorySaving, setCategorySaving] = useState(false);
 
                       <td>{product.barcode || "—"}</td>
                       <td>{category?.category_name || "—"}</td>
-                      <td>₹{product.selling_price.toFixed(2)}</td>
+                      <td>₹{Number(product.selling_price || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
 
                       <td>
                         <strong>{product.stock}</strong>
-                        {product.stock <= product.low_stock_level && (
+                        {product.stock <= 0 ? (
+                          <small className="product-low-stock" style={{ color: "#b91c1c" }}>
+                            Out of stock
+                          </small>
+                        ) : product.stock <= product.low_stock_level ? (
                           <small className="product-low-stock">
                             Low stock
                           </small>
-                        )}
+                        ) : null}
                       </td>
 
                       <td>

@@ -8,6 +8,16 @@ export type ConfirmOptions = {
   danger?: boolean;
 };
 
+export type PromptOptions = {
+  title: string;
+  message: string;
+  placeholder?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  required?: boolean;
+  danger?: boolean;
+};
+
 export type FeedbackContextValue = {
   toast: {
     success: (message: string) => void;
@@ -15,6 +25,7 @@ export type FeedbackContextValue = {
     info: (message: string) => void;
   };
   confirm: (options: ConfirmOptions) => Promise<boolean>;
+  prompt: (options: PromptOptions) => Promise<string | null>;
 };
 
 export const FeedbackContext = createContext<FeedbackContextValue | null>(null);

@@ -15,6 +15,15 @@ import {
   loadBillingDraft,
   saveBillingDraft,
 } from "./components/billing/billingDraft";
+import { useFeedback } from "./components/ui/feedbackContext";
+
+const moneyInr = (value: number | string) =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(value) || 0);
 import {
   calculateDiscountAmount,
   calculateGrandTotal,
@@ -55,6 +64,7 @@ type RecentBill = {
 };
 
 export default function Billing({ userId = "default" }: { userId?: string }) {
+  const { toast, confirm } = useFeedback();
   const [search, setSearch] = useState("");
   const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
@@ -355,7 +365,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
       }
     } catch (error) {
       console.error("Customer lookup error:", error);
-      alert(
+      toast.error(
         error instanceof Error ? error.message : "Unable to search customer."
       );
       setCustomerStatus("empty");
@@ -366,17 +376,17 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
 
   async function registerCustomer() {
     if (customerMobile.length !== 10) {
-      alert("Please enter a valid 10-digit mobile number.");
+      toast.error("Please enter a valid 10-digit mobile number.");
       return;
     }
 
     if (!customerName.trim()) {
-      alert("Please enter customer name.");
+      toast.error("Please enter customer name.");
       return;
     }
 
     if (alternate.trim() && alternate.trim().length !== 10) {
-      alert("Alternate mobile must contain exactly 10 digits.");
+      toast.error("Alternate mobile must contain exactly 10 digits.");
       return;
     }
 
@@ -409,10 +419,10 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
       setAddress(result.customer.address || address.trim());
       setCustomerStatus("existing");
 
-      alert("Customer registered successfully.");
+      toast.success("Customer registered successfully.");
     } catch (error) {
       console.error("Customer registration error:", error);
-      alert(
+      toast.error(
         error instanceof Error ? error.message : "Unable to register customer."
       );
     } finally {
@@ -424,14 +434,14 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
     const qty = Number(quantity);
 
     if (!selected || !Number.isInteger(qty) || qty < 1 || qty > selected.stock) {
-      alert("Please enter a valid quantity.");
+      toast.error("Please enter a valid quantity.");
       return;
     }
 
     const existing = cart.find((item) => item.product.code === selected.code);
 
     if (existing && existing.quantity + qty > selected.stock) {
-      alert("Available stock is not sufficient.");
+      toast.error("Available stock is not sufficient.");
       return;
     }
 
@@ -554,7 +564,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
       newQuantity < 1 ||
       newQuantity > item.product.stock
     ) {
-      alert("Please enter a valid quantity within available stock.");
+      toast.error("Please enter a valid quantity within available stock.");
       return;
     }
 
@@ -635,14 +645,14 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
     setDiscountApplied(false);
   }
 
-  function applyDiscount() {
+  async function applyDiscount() {
     if (subtotal <= 0) {
-      alert("Please add products before applying discount.");
+      toast.error("Please add products before applying discount.");
       return;
     }
 
     if (!discountValue || enteredDiscount <= 0) {
-      alert("Please enter a valid discount.");
+      toast.error("Please enter a valid discount.");
       return;
     }
 
@@ -650,19 +660,21 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
       !Number.isFinite(enteredDiscount) ||
       (discountMode === "percent" && enteredDiscount > 100)
     ) {
-      alert("Please enter a valid discount value.");
+      toast.error("Please enter a valid discount value.");
       return;
     }
 
     if (previewDiscount > subtotal) {
-      alert("Discount cannot be greater than the bill amount.");
+      toast.error("Discount cannot be greater than the bill amount.");
       return;
     }
 
     if (effectiveDiscountPercent >= 10) {
-      const confirmed = window.confirm(
-        `You are applying ${effectiveDiscountPercent.toFixed(2)}% discount (\u20B9${previewDiscount.toFixed(2)}).\n\nPlease confirm this discount. Press OK to continue.`
-      );
+      const confirmed = await confirm({
+        title: "Confirm high discount",
+        message: `You are applying ${effectiveDiscountPercent.toFixed(2)}% discount (${moneyInr(previewDiscount)}). Continue?`,
+        confirmLabel: "Apply Discount",
+      });
 
       if (!confirmed) return;
     }
@@ -677,12 +689,12 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
 
   function validateBill() {
     if (!selectedBranch) {
-      alert("Please select a branch.");
+      toast.error("Please select a branch.");
       return false;
     }
 
     if (cart.length === 0) {
-      alert("Please add products before printing.");
+      toast.error("Please add products before printing.");
       return false;
     }
 
@@ -693,7 +705,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
       customerLookupLoading ||
       customerSaving
     ) {
-      alert("Please find or register a customer before printing.");
+      toast.error("Please find or register a customer before printing.");
       return false;
     }
 
@@ -708,7 +720,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
     );
 
     if (invalidWarranty) {
-      alert(
+      toast.error(
         `Please enter all ${invalidWarranty.quantity} serial numbers for ${invalidWarranty.product.name}.`
       );
       return false;
@@ -720,7 +732,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
         Number(gstRate) < 0 ||
         Number(gstRate) > 100)
     ) {
-      alert("Please enter a valid GST rate.");
+      toast.error("Please enter a valid GST rate.");
       return false;
     }
 
@@ -730,15 +742,17 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
   async function saveAndPrintBill() {
     if (!validateBill()) return;
 
-    const printWindow = window.open("", "_blank");
-    if (!printWindow) {
-      alert("Please allow pop-ups to print the invoice.");
-      return;
-    }
-
-    printWindow.document.write(
-      "<p style='font-family:Arial;padding:20px'>Saving bill, please wait...</p>"
-    );
+    const snapshotCart = cart;
+    const snapshotCustomerName = customerName;
+    const snapshotCustomerMobile = customerMobile;
+    const snapshotAddress = address;
+    const snapshotPaymentMethod = paymentMethod;
+    const snapshotGstEnabled = gstEnabled;
+    const snapshotGstRate = gstRate;
+    const snapshotSubtotal = subtotal;
+    const snapshotDiscountAmount = discountAmount;
+    const snapshotGstAmount = gstAmount;
+    const snapshotFinalTotal = finalTotal;
 
     setSavingBill(true);
 
@@ -751,18 +765,18 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
           branch_id: selectedBranch,
           invoice_number: billNumber,
           customer_id: customerId,
-          customer_name: customerName.trim(),
-          customer_mobile: customerMobile,
-          payment_method: paymentMethod,
+          customer_name: snapshotCustomerName.trim(),
+          customer_mobile: snapshotCustomerMobile,
+          payment_method: snapshotPaymentMethod,
           discount_type: discountApplied
             ? discountMode === "percent"
               ? "percentage"
               : "fixed"
             : null,
           discount_value: discountApplied ? enteredDiscount : 0,
-          gst_enabled: gstEnabled,
-          gst_rate: gstEnabled ? Number(gstRate) : 0,
-          items: cart.map((item) => ({
+          gst_enabled: snapshotGstEnabled,
+          gst_rate: snapshotGstEnabled ? Number(snapshotGstRate) : 0,
+          items: snapshotCart.map((item) => ({
             product_id: item.product.id,
             quantity: item.quantity,
             warranty_enabled: item.warranty,
@@ -787,26 +801,19 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
         );
       }
 
-      setPreviousDiscount(Number(result.discount_amount ?? discountAmount));
-
-      printInvoice({
-        printWindow,
-        savedInvoiceNumber,
-        invoiceBranch,
-        customerName,
-        customerMobile,
-        address,
-        cashierName,
-        billDate,
-        paymentMethod,
-        cart,
-        gstEnabled,
-        gstRate,
-        fallbackTotals: { subtotal, discountAmount, gstAmount, finalTotal },
-        serverTotals: result,
-      });
-
+      setPreviousDiscount(Number(result.discount_amount ?? snapshotDiscountAmount));
       setPaymentMethod("cash");
+      setCustomerName("");
+      setCustomerMobile("");
+      setAlternate("");
+      setAddress("");
+      setCustomerId(null);
+      setCustomerStatus("empty");
+      setDiscountMode("percent");
+      setDiscountValue("");
+      setDiscountApplied(false);
+      setGstEnabled(false);
+      setGstRate("18");
       setRestoredDraftBanner(false);
       if (selectedBranch) {
         clearBillingDraft(getBillingDraftKey(userId, selectedBranch));
@@ -815,15 +822,40 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
         setLastSavedSale({ id: result.sale_id, invoice_number: savedInvoiceNumber });
       }
 
-      alert(
-        `Bill saved successfully.\nInvoice: ${savedInvoiceNumber}\nTotal: \u20B9${Number(result.grand_total ?? finalTotal).toFixed(2)}`
-      );
+      const printWindow = window.open("", "_blank");
+      if (!printWindow) {
+        toast.info(`Bill ${savedInvoiceNumber} saved. Pop-up blocked, tap Re-print`);
+      } else {
+        printInvoice({
+          printWindow,
+          savedInvoiceNumber,
+          invoiceBranch,
+          customerName: snapshotCustomerName,
+          customerMobile: snapshotCustomerMobile,
+          address: snapshotAddress,
+          cashierName,
+          billDate,
+          paymentMethod: snapshotPaymentMethod,
+          cart: snapshotCart,
+          gstEnabled: snapshotGstEnabled,
+          gstRate: snapshotGstRate,
+          fallbackTotals: {
+            subtotal: snapshotSubtotal,
+            discountAmount: snapshotDiscountAmount,
+            gstAmount: snapshotGstAmount,
+            finalTotal: snapshotFinalTotal,
+          },
+          serverTotals: result,
+        });
+        toast.success(
+          `Bill ${savedInvoiceNumber} saved (${moneyInr(Number(result.grand_total ?? snapshotFinalTotal))}).`
+        );
+      }
 
       await Promise.all([loadProducts(selectedBranch), loadRecentBills(selectedBranch)]);
     } catch (error) {
-      printWindow.close();
       console.error("Bill save error:", error);
-      alert(
+      toast.error(
         error instanceof Error
           ? error.message
           : "Unable to save bill. Please try again."
@@ -968,7 +1000,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
                 setSharingId(lastSavedSale.id);
                 await shareSaleOnWhatsApp(lastSavedSale.id);
               } catch (err) {
-                alert(err instanceof Error ? err.message : "Unable to share bill.");
+                toast.error(err instanceof Error ? err.message : "Unable to share bill.");
               } finally {
                 setSharingId("");
               }
@@ -1118,7 +1150,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
                   <tr key={bill.id} style={{ borderTop: "1px solid #e2e8f0" }}>
                     <td style={{ padding: "8px 10px" }}><strong>{bill.invoice_number}</strong></td>
                     <td style={{ padding: "8px 10px" }}>{bill.customer_name || "-"}</td>
-                    <td style={{ padding: "8px 10px" }}>&#8377;{Number(bill.grand_total || 0).toFixed(2)}</td>
+                    <td style={{ padding: "8px 10px" }}>{moneyInr(bill.grand_total || 0)}</td>
                     <td style={{ padding: "8px 10px" }}>{bill.status}</td>
                     <td style={{ padding: "8px 10px" }}>
                       <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
@@ -1131,7 +1163,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
                               setReprintingId(bill.id);
                               await reprintSavedInvoice(bill.id);
                             } catch (err) {
-                              alert(err instanceof Error ? err.message : "Unable to reprint invoice.");
+                              toast.error(err instanceof Error ? err.message : "Unable to reprint invoice.");
                             } finally {
                               setReprintingId("");
                             }
@@ -1148,7 +1180,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
                               setSharingId(bill.id);
                               await shareSaleOnWhatsApp(bill.id);
                             } catch (err) {
-                              alert(err instanceof Error ? err.message : "Unable to share bill.");
+                              toast.error(err instanceof Error ? err.message : "Unable to share bill.");
                             } finally {
                               setSharingId("");
                             }
@@ -1165,6 +1197,31 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
           </div>
         )}
       </section>
+
+      {cart.length > 0 && (
+        <div className="billing-mobile-sticky-bar">
+          <div>
+            <small>
+              {cart.reduce((sum, item) => sum + item.quantity, 0)} items
+            </small>
+            <strong>{moneyInr(finalTotal)}</strong>
+          </div>
+          <button
+            type="button"
+            className="add-button"
+            style={{ width: "auto", minWidth: "150px" }}
+            disabled={
+              productsLoading ||
+              savingBill ||
+              customerLookupLoading ||
+              customerSaving
+            }
+            onClick={() => void saveAndPrintBill()}
+          >
+            {savingBill ? "Saving..." : "Save & Print"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

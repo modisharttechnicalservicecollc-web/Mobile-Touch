@@ -1,6 +1,19 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "./lib/api";
+import {
+  findProductByScanCode,
+  playScanBeep,
+} from "./components/billing/barcodeScanner";
+import { useFeedback } from "./components/ui/feedbackContext";
 import "./Purchases.css";
+
+const money = (value: number) =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(value) || 0);
 
 type Branch = {
   id: string;
@@ -61,6 +74,7 @@ export default function Purchases({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const { toast, confirm } = useFeedback();
 
   type ProductCatalogResponse = {
     products?: (Product & { is_active?: boolean })[];
@@ -192,21 +206,37 @@ export default function Purchases({
     });
   }
 function handleBarcodeScan(value: string) {
-  const barcode = value.trim();
+  const code = value.trim();
+  if (!code) return;
 
-  if (!barcode) return;
-
-  const product = products.find(
-    (item) => item.barcode?.trim() === barcode
+  const matched = findProductByScanCode(
+    products.map((p) => ({
+      id: p.id,
+      code: p.product_code,
+      barcode: p.barcode || "",
+      name: p.product_name,
+      brand: p.brand || "",
+      model: p.model || "",
+      category: "",
+      price: p.selling_price,
+      stock: p.stock,
+    })),
+    code
   );
+  const product = matched ? products.find((p) => p.id === matched.id) : undefined;
 
   if (!product) {
-    setError(`Barcode "${barcode}" not found. Please check the product barcode.`);
+    playScanBeep(false);
+    const msg = `Barcode or code "${code}" not found.`;
+    setError(msg);
+    toast.error(msg);
     setBarcodeInput("");
     return;
   }
 
+  playScanBeep(true);
   addProduct(product);
+  toast.success(`Added ${product.product_name}`);
   setBarcodeInput("");
 }
   function updateItem(
@@ -270,9 +300,11 @@ function handleBarcodeScan(value: string) {
         }
       }
 
-      const confirmed = window.confirm(
-        `Save this purchase?\n\nProducts: ${items.length}\nTotal: ₹${totalAmount.toFixed(2)}\n\nStock will increase after successful saving.`
-      );
+      const confirmed = await confirm({
+        title: "Save this purchase?",
+        message: `Products: ${items.length} · Total: ${money(totalAmount)}. Stock will increase after saving.`,
+        confirmLabel: "Save Purchase",
+      });
 
       if (!confirmed) return;
 
@@ -295,7 +327,9 @@ function handleBarcodeScan(value: string) {
         }),
       });
 
-      setSuccess(`Purchase ${purchaseNumber} saved successfully. Branch stock has been updated.`);
+      const okMsg = `Purchase ${purchaseNumber} saved successfully. Branch stock has been updated.`;
+      setSuccess(okMsg);
+      toast.success(okMsg);
       setItems([]);
       setNotes("");
       setSupplierId("");
@@ -520,8 +554,7 @@ function handleBarcodeScan(value: string) {
                       />
                     </td>
                     <td>
-                      ₹
-                      {(item.quantity * item.purchase_price).toFixed(2)}
+                      {money(item.quantity * item.purchase_price)}
                     </td>
                     <td>
                       <button
@@ -551,7 +584,7 @@ function handleBarcodeScan(value: string) {
 
         <div className="purchase-total">
           <span>Purchase Total</span>
-          <strong>₹{totalAmount.toFixed(2)}</strong>
+          <strong>{money(totalAmount)}</strong>
         </div>
 
         <button

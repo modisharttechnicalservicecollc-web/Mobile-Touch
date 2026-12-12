@@ -50,9 +50,9 @@ type DashboardData = {
   todayGrossProfit: number | null;
   excludedProfitItemCount: number;
   yesterdayComparison: {
-    salesPct: number;
-    billsPct: number;
-    cashPct: number;
+    salesPct: number | null;
+    billsPct: number | null;
+    cashPct: number | null;
     profitPct: number | null;
   };
   paymentSplit: Record<string, number>;
@@ -99,7 +99,10 @@ const money = (amount: number) =>
     maximumFractionDigits: 2,
   }).format(amount);
 
-function PctBadge({ pct }: { pct: number }) {
+function PctBadge({ pct }: { pct: number | null }) {
+  if (pct === null) {
+    return <span className="pct-pill pct-up">New</span>;
+  }
   const cls = pct > 0 ? "pct-up" : pct < 0 ? "pct-down" : "pct-flat";
   const prefix = pct > 0 ? "+" : "";
   return (
@@ -222,12 +225,14 @@ export default function Dashboard({
       base.push({
         title: "Gross Profit",
         value: money(data.todayGrossProfit),
-        pct: Number(data.yesterdayComparison.profitPct || 0),
+        pct: data.yesterdayComparison.profitPct,
         icon: "↗",
         color: "purple",
         note:
           data.excludedProfitItemCount > 0
-            ? `Profit excludes ${data.excludedProfitItemCount} items with no cost price`
+            ? `Profit excludes ${data.excludedProfitItemCount} ${
+                data.excludedProfitItemCount === 1 ? "item" : "items"
+              } with no cost price`
             : "",
       });
     }
@@ -248,8 +253,10 @@ export default function Dashboard({
         <div>
           <h1>Welcome to {shopName}</h1>
           <p>
-            {data.products.toLocaleString("en-IN")} active products ·{" "}
-            {data.customers.toLocaleString("en-IN")} customers
+            {data.products.toLocaleString("en-IN")}{" "}
+            {data.products === 1 ? "product" : "products"} ·{" "}
+            {data.customers.toLocaleString("en-IN")}{" "}
+            {data.customers === 1 ? "customer" : "customers"}
           </p>
         </div>
         <div className="live-alerts-row">

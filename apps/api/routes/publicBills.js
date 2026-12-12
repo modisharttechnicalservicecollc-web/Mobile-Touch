@@ -66,14 +66,29 @@ router.get("/bill/:token", publicBillRateLimit, async (req, res) => {
       return sendError(res, { status: 410, message: "This link has expired." });
     }
 
-    const [saleResult, itemsResult, branchResult] = await Promise.all([
-      supabaseAdmin
+    const saleColumnsWithRate =
+      "invoice_number, invoice_date, customer_name, customer_mobile, payment_method, subtotal, discount_amount, gst_enabled, gst_rate, gst_amount, grand_total, status, cancellation_reason";
+    const saleColumnsFallback =
+      "invoice_number, invoice_date, customer_name, customer_mobile, payment_method, subtotal, discount_amount, gst_enabled, gst_amount, grand_total, status, cancellation_reason";
+
+    let saleResult = await supabaseAdmin
+      .from("sales")
+      .select(saleColumnsWithRate)
+      .eq("id", tokenRow.sale_id)
+      .maybeSingle();
+
+    if (
+      saleResult.error &&
+      (saleResult.error.code === "42703" || /gst_rate/i.test(saleResult.error.message || ""))
+    ) {
+      saleResult = await supabaseAdmin
         .from("sales")
-        .select(
-          "invoice_number, invoice_date, customer_name, customer_mobile, payment_method, subtotal, discount_amount, gst_enabled, gst_rate, gst_amount, grand_total, status, cancellation_reason"
-        )
+        .select(saleColumnsFallback)
         .eq("id", tokenRow.sale_id)
-        .maybeSingle(),
+        .maybeSingle();
+    }
+
+    const [itemsResult, branchResult] = await Promise.all([
       supabaseAdmin
         .from("sale_items")
         .select(

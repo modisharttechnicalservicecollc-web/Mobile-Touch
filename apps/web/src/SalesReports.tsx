@@ -34,7 +34,7 @@ const money = (value: number) =>
 
 export default function SalesReports({ role = "" }: { role?: string }) {
   const canCancelBills = role === "owner" || role === "admin";
-  const { toast, confirm } = useFeedback();
+  const { toast, confirm, prompt } = useFeedback();
   const [sales, setSales] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -102,19 +102,18 @@ export default function SalesReports({ role = "" }: { role?: string }) {
   }, [loadSales]);
 
   const cancelBill = async (sale: Sale) => {
-    const reason = window.prompt(
-      `Enter cancellation reason for ${sale.invoice_number}:`
-    );
+    const reason = await prompt({
+      title: `Cancel bill ${sale.invoice_number}?`,
+      message: "Enter the cancellation reason. Stock will be restored to the branch.",
+      placeholder: "Reason for cancellation...",
+      confirmLabel: "Cancel Bill",
+      required: true,
+      danger: true,
+    });
 
     if (!reason || !reason.trim()) {
       return;
     }
-
-    const confirmed = window.confirm(
-      `Are you sure you want to cancel bill ${sale.invoice_number}? Stock will be restored.`
-    );
-
-    if (!confirmed) return;
 
     setCancellingId(sale.id);
     setError("");
@@ -125,12 +124,12 @@ export default function SalesReports({ role = "" }: { role?: string }) {
         body: JSON.stringify({ reason: reason.trim() }),
       });
 
-      alert("Bill cancelled successfully.");
+      toast.success(`Bill ${sale.invoice_number} cancelled.`);
       await loadSales();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Cancellation failed."
-      );
+      const msg = err instanceof Error ? err.message : "Cancellation failed.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setCancellingId("");
     }
@@ -175,8 +174,8 @@ export default function SalesReports({ role = "" }: { role?: string }) {
 
   const cardStyle: React.CSSProperties = {
     padding: "20px",
-    background: "#ffffff",
-    border: "1px solid #e2e8f0",
+    background: "var(--bg-surface, #ffffff)",
+    border: "1px solid var(--border-color, #e2e8f0)",
     borderRadius: "12px",
     flex: "1 1 180px",
     minWidth: "0",
@@ -184,14 +183,14 @@ export default function SalesReports({ role = "" }: { role?: string }) {
   };
 
   const labelStyle: React.CSSProperties = {
-    color: "#526277",
+    color: "var(--text-secondary, #526277)",
     fontSize: "14px",
     fontWeight: 500,
     margin: "0 0 12px",
   };
 
   const valueStyle: React.CSSProperties = {
-    color: "#172033",
+    color: "var(--text-primary, #172033)",
     fontSize: "25px",
     fontWeight: 700,
     margin: 0,
@@ -200,10 +199,10 @@ export default function SalesReports({ role = "" }: { role?: string }) {
 
   const inputStyle: React.CSSProperties = {
     padding: "12px 14px",
-    border: "1px solid #cbd5e1",
+    border: "1px solid var(--border-color, #cbd5e1)",
     borderRadius: "8px",
-    background: "#ffffff",
-    color: "#172033",
+    background: "var(--bg-muted, #ffffff)",
+    color: "var(--text-primary, #172033)",
     fontSize: "14px",
     outline: "none",
   };
@@ -225,7 +224,7 @@ export default function SalesReports({ role = "" }: { role?: string }) {
           <h2
             style={{
               margin: 0,
-              color: "#172033",
+              color: "var(--text-primary, #172033)",
               fontSize: "25px",
               fontWeight: 700,
             }}
@@ -235,7 +234,7 @@ export default function SalesReports({ role = "" }: { role?: string }) {
 
           <p
             style={{
-              color: "#526277",
+              color: "var(--text-secondary, #526277)",
               marginTop: "14px",
               fontSize: "14px",
               lineHeight: "20px",
@@ -251,10 +250,10 @@ export default function SalesReports({ role = "" }: { role?: string }) {
           disabled={loading}
           style={{
             padding: "10px 18px",
-            border: "1px solid #cbd5e1",
+            border: "1px solid var(--border-color, #cbd5e1)",
             borderRadius: "8px",
-            background: "#ffffff",
-            color: "#174c75",
+            background: "var(--bg-surface, #ffffff)",
+            color: "var(--text-primary, #174c75)",
             fontWeight: 600,
             fontSize: "14px",
             cursor: loading ? "not-allowed" : "pointer",

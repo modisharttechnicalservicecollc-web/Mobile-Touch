@@ -15,26 +15,30 @@ const { sanitizeSearchQuery } = require("../routes/search");
 const BRANCH_A = "11111111-1111-4111-8111-111111111111";
 const BRANCH_B = "22222222-2222-4222-8222-222222222222";
 
-test("dashboardMetrics: calcPctChange handles zero baseline and positive/negative changes", () => {
+test("dashboardMetrics: calcPctChange handles zero baseline (returns null for New) and positive/negative changes", () => {
   assert.equal(calcPctChange(0, 0), 0);
-  assert.equal(calcPctChange(500, 0), 100);
+  assert.equal(calcPctChange(500, 0), null);
   assert.equal(calcPctChange(150, 100), 50);
   assert.equal(calcPctChange(75, 100), -25);
 });
 
-test("dashboardMetrics: computePaymentSplit and computeGrossProfit exclude cancelled bills and unknown-cost bills", () => {
+test("dashboardMetrics: computePaymentSplit and computeGrossProfit apply proportional discount and exclude unknown-cost/cancelled bills", () => {
   const sales = [
     {
       branch_id: BRANCH_A,
       status: "completed",
       payment_method: "cash",
-      grand_total: 1000,
+      subtotal: 1000,
+      discount_amount: 100,
+      grand_total: 900,
       sale_items: [{ product_id: "p1", quantity: 2, selling_price: 500, line_total: 1000 }],
     },
     {
       branch_id: BRANCH_A,
       status: "completed",
       payment_method: "upi",
+      subtotal: 600,
+      discount_amount: 0,
       grand_total: 600,
       sale_items: [{ product_id: "p2", quantity: 1, selling_price: 600, line_total: 600 }],
     },
@@ -42,6 +46,8 @@ test("dashboardMetrics: computePaymentSplit and computeGrossProfit exclude cance
       branch_id: BRANCH_A,
       status: "completed",
       payment_method: "cash",
+      subtotal: 900,
+      discount_amount: 0,
       grand_total: 900,
       sale_items: [{ product_id: "p-unknown", quantity: 1, selling_price: 900, line_total: 900 }],
     },
@@ -49,13 +55,15 @@ test("dashboardMetrics: computePaymentSplit and computeGrossProfit exclude cance
       branch_id: BRANCH_A,
       status: "cancelled",
       payment_method: "cash",
+      subtotal: 500,
+      discount_amount: 0,
       grand_total: 500,
       sale_items: [{ product_id: "p1", quantity: 1, selling_price: 500, line_total: 500 }],
     },
   ];
 
   const split = computePaymentSplit(sales);
-  assert.equal(split.cash, 1900);
+  assert.equal(split.cash, 1800);
   assert.equal(split.upi, 600);
   assert.equal(split.card, 0);
   assert.equal(split.other, 0);
@@ -65,8 +73,10 @@ test("dashboardMetrics: computePaymentSplit and computeGrossProfit exclude cance
     [`${BRANCH_A}:p2`, 400],
   ]);
   const profitResult = computeGrossProfit(sales, costs);
-  // (1000 - 2*350) + (600 - 1*400) = 300 + 200 = 500; p-unknown bill excluded
-  assert.equal(profitResult.profit, 500);
+  // Bill 1: netLine = 1000 * (900/1000) = 900; cost = 2*350 = 700 -> profit 200
+  // Bill 2: netLine = 600; cost = 400 -> profit 200
+  // Bill 3: p-unknown excluded (1 item)
+  assert.equal(profitResult.profit, 400);
   assert.equal(profitResult.excludedItemCount, 1);
 });
 

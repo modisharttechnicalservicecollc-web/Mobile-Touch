@@ -63,6 +63,8 @@ export default function PublicBillView({
 }) {
   const [loading, setLoading] = useState(true);
   const [expired, setExpired] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [retryTick, setRetryTick] = useState(0);
   const [sale, setSale] = useState<SharedSale | null>(null);
   const [items, setItems] = useState<SharedItem[]>([]);
   const [branch, setBranch] = useState<SharedBranch | null>(null);
@@ -89,6 +91,7 @@ export default function PublicBillView({
       try {
         setLoading(true);
         setExpired(false);
+        setLoadError("");
         const res = await apiFetch<{
           sale: SharedSale;
           items: SharedItem[];
@@ -99,9 +102,14 @@ export default function PublicBillView({
         setSale(res.sale);
         setItems(res.items || []);
         setBranch(res.branch || null);
-      } catch {
+      } catch (err) {
         if (!active) return;
-        setExpired(true);
+        const apiErr = err as Error & { status?: number };
+        if (apiErr.status === 410) {
+          setExpired(true);
+        } else {
+          setLoadError("Unable to load bill, please try again.");
+        }
         setSale(null);
       } finally {
         if (active) setLoading(false);
@@ -112,7 +120,7 @@ export default function PublicBillView({
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [retryTick, token]);
 
   if (loading) {
     return (
@@ -122,7 +130,7 @@ export default function PublicBillView({
     );
   }
 
-  if (expired || !sale) {
+  if (expired) {
     return (
       <div className="auth-page">
         <div className="auth-card" style={{ textAlign: "center" }}>
@@ -134,6 +142,30 @@ export default function PublicBillView({
           <p className="auth-subtitle" style={{ marginBottom: 0 }}>
             This invoice link is no longer active or has been revoked. Please contact the store for a new copy.
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError || !sale) {
+    return (
+      <div className="auth-page">
+        <div className="auth-card" style={{ textAlign: "center" }}>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: "14px" }}>
+            <BrandLogo logoUrl={branding.logo_url} shopName={branding.shop_name} size={52} />
+          </div>
+          <h1>{branding.shop_name}</h1>
+          <h2 style={{ marginTop: "12px" }}>Unable to load bill</h2>
+          <p className="auth-subtitle">
+            {loadError || "Unable to load bill, please try again."}
+          </p>
+          <button
+            type="button"
+            className="auth-submit"
+            onClick={() => setRetryTick((t) => t + 1)}
+          >
+            Try Again
+          </button>
         </div>
       </div>
     );

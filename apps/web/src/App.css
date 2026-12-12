@@ -1,5 +1,6 @@
 
 :root {
+  color-scheme: light;
   --brand-primary: #243e70;
   --brand-primary-hover: #1b2f56;
   --brand-soft: rgba(36, 62, 112, 0.12);
@@ -12,6 +13,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg-app: #0f172a;
   --bg-surface: #1e293b;
   --bg-muted: #0f172a;
@@ -24,8 +26,10 @@ html,
 body,
 #root {
   width: 100%;
+  max-width: 100%;
   min-height: 100%;
   margin: 0;
+  overflow-x: hidden;
 }
 
 #root {
@@ -418,78 +422,73 @@ td strong {
   }
 }
 
-@media (max-width: 650px) {
-  .app {
-    display: block;
-  }
-
-  .sidebar {
-    width: 100%;
-    padding: 12px;
-  }
-
-  .sidebar nav {
-    display: flex;
-    overflow-x: auto;
-  }
-
-  .menu-item {
-    flex-shrink: 0;
-  }
-
-  .sidebar-footer,
-  .menu-label {
-    display: none;
-  }
-
-  .topbar {
-    padding: 15px;
-  }
-
-  .content {
-    padding: 18px 12px;
-  }
-
-  .stats-grid {
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
-
-  .stat-card {
-    padding: 13px;
-  }
-
-  .welcome h1 {
-    font-size: 18px;
-  }
-
-  .date-label {
-    display: none;
-  }
-
-  .table-scroll {
-    overflow-x: auto;
-  }
-
-  table {
-    min-width: 600px;
-  }
+.sidebar-close-btn {
+  display: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+  min-width: 40px;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
 }
 
 /* ============================================================================
    Group A: Branding, Dark Theme, Topbar Search, Dashboard, Toasts & Wake-up
    ============================================================================ */
 
+.sidebar {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+.menu-item {
+  width: 100%;
+  color: #e2e8f0;
+  background: transparent;
+  min-height: 44px;
+}
+
+.menu-icon {
+  color: inherit;
+  flex-shrink: 0;
+}
+
 [data-theme="dark"] .topbar,
 [data-theme="dark"] .stat-card,
 [data-theme="dark"] .card,
 [data-theme="dark"] .module-card,
+[data-theme="dark"] .module-total,
 [data-theme="dark"] .mt-modal-card,
 [data-theme="dark"] .global-search-dropdown,
 [data-theme="dark"] .user-menu-dropdown {
   background: var(--bg-surface);
   color: var(--text-primary);
   border-color: var(--border-color);
+}
+
+[data-theme="dark"] .stat-card h2,
+[data-theme="dark"] .card-header h2,
+[data-theme="dark"] .module-heading h2,
+[data-theme="dark"] .topbar h2,
+[data-theme="dark"] .module-total strong {
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .stat-card p,
+[data-theme="dark"] .stat-card small,
+[data-theme="dark"] .card-header p,
+[data-theme="dark"] .module-heading p,
+[data-theme="dark"] .module-total small,
+[data-theme="dark"] .breadcrumb {
+  color: var(--text-secondary);
+}
+
+[data-theme="dark"] .skeleton {
+  background: linear-gradient(90deg, #334155 25%, #475569 50%, #334155 75%);
+  background-size: 200% 100%;
 }
 
 [data-theme="dark"] input,
@@ -941,7 +940,27 @@ td strong {
   to { transform: rotate(360deg); }
 }
 
-@media (max-width: 960px) {
+.table-scroll,
+.module-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 1023px) {
+  .app {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
+  .main {
+    width: 100%;
+    min-width: 0;
+  }
+
   .dashboard-two-col {
     grid-template-columns: 1fr;
   }
@@ -949,26 +968,35 @@ td strong {
   .mobile-menu-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .sidebar-close-btn {
+    display: inline-flex;
   }
 
   .sidebar {
     position: fixed;
-    left: -270px;
+    left: 0;
     top: 0;
     bottom: 0;
+    width: 260px;
     z-index: 200;
-    transition: left 0.2s ease;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
     overflow-y: auto;
   }
 
   .sidebar.open {
-    left: 0;
+    transform: translateX(0);
   }
 
   .sidebar-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(15, 23, 42, 0.45);
+    background: rgba(15, 23, 42, 0.55);
     z-index: 190;
   }
 
@@ -980,6 +1008,151 @@ td strong {
   .sidebar-section-label {
     display: block;
   }
+}
+
+@media (max-width: 767px) {
+  .topbar {
+    padding: 12px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .topbar-controls {
+    width: 100%;
+  }
+
+  .global-search-wrap {
+    min-width: 0;
+    max-width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .content {
+    padding: 14px 10px;
+  }
+
+  .stats-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .module-form,
+  .module-filters,
+  .invoice-settings-grid,
+  .filter-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  button,
+  .module-primary,
+  .module-secondary,
+  .add-button,
+  .topbar-branch-select,
+  .theme-toggle-btn {
+    min-height: 44px;
+  }
+}
+
+[data-theme="dark"] .module-page,
+[data-theme="dark"] .products-page,
+[data-theme="dark"] .accounting-page,
+[data-theme="dark"] .purchases-page,
+[data-theme="dark"] .suppliers-page {
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .module-card,
+[data-theme="dark"] .products-toolbar-card,
+[data-theme="dark"] .products-table-card,
+[data-theme="dark"] .product-toolbar,
+[data-theme="dark"] .accounting-card,
+[data-theme="dark"] .accounting-stat,
+[data-theme="dark"] .purchases-card,
+[data-theme="dark"] .suppliers-card,
+[data-theme="dark"] .loading-box,
+[data-theme="dark"] .settings-reset-dialog,
+[data-theme="dark"] .billing-header,
+[data-theme="dark"] .billing-page .product-panel,
+[data-theme="dark"] .billing-page .cart-panel,
+[data-theme="dark"] .billing-page .demo-product,
+[data-theme="dark"] .billing-page .selected-details,
+[data-theme="dark"] .billing-page .cart-item,
+[data-theme="dark"] .billing-page .bill-summary,
+[data-theme="dark"] .billing-page .customer-lookup-box,
+[data-theme="dark"] .billing-page .warranty-toggle {
+  background: var(--bg-surface);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .module-heading h2,
+[data-theme="dark"] .products-header h1,
+[data-theme="dark"] .products-table-card h2,
+[data-theme="dark"] .billing-header h1,
+[data-theme="dark"] .billing-page .product-panel h2,
+[data-theme="dark"] .billing-page .cart-panel h2,
+[data-theme="dark"] .billing-page h3,
+[data-theme="dark"] .billing-page h4,
+[data-theme="dark"] .billing-page .demo-product strong,
+[data-theme="dark"] .billing-page .cart-item strong,
+[data-theme="dark"] .billing-page .summary-row strong {
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .module-heading p,
+[data-theme="dark"] .products-header p,
+[data-theme="dark"] .billing-header p,
+[data-theme="dark"] .billing-page .demo-product span,
+[data-theme="dark"] .billing-page .cart-item small,
+[data-theme="dark"] .billing-page .summary-row span {
+  color: var(--text-secondary);
+}
+
+[data-theme="dark"] .module-form label,
+[data-theme="dark"] .module-filters label,
+[data-theme="dark"] .settings-branch-select,
+[data-theme="dark"] .billing-page label,
+[data-theme="dark"] .products-page label {
+  color: #cbd5e1;
+}
+
+[data-theme="dark"] .module-form input,
+[data-theme="dark"] .module-form select,
+[data-theme="dark"] .module-form textarea,
+[data-theme="dark"] .module-filters input,
+[data-theme="dark"] .module-filters select,
+[data-theme="dark"] .settings-branch-select select,
+[data-theme="dark"] .billing-page input:not([type="checkbox"]),
+[data-theme="dark"] .billing-page select,
+[data-theme="dark"] .billing-page textarea,
+[data-theme="dark"] .products-page input:not([type="checkbox"]),
+[data-theme="dark"] .products-page select,
+[data-theme="dark"] .products-page textarea,
+[data-theme="dark"] .accounting-page input,
+[data-theme="dark"] .accounting-page select,
+[data-theme="dark"] .purchases-page input,
+[data-theme="dark"] .purchases-page select,
+[data-theme="dark"] .suppliers-page input,
+[data-theme="dark"] .suppliers-page select {
+  background: var(--bg-muted);
+  border-color: #334155;
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .module-card table td,
+[data-theme="dark"] .products-page table td,
+[data-theme="dark"] .billing-page table td {
+  color: var(--text-primary);
+  border-color: var(--border-color);
+}
+
+[data-theme="dark"] .invoice-logo-preview,
+[data-theme="dark"] .invoice-logo-button,
+[data-theme="dark"] .invoice-setting-toggle,
+[data-theme="dark"] .accounting-export-actions button {
+  background: var(--bg-muted);
+  border-color: var(--border-color);
+  color: var(--text-primary);
 }
 
 @media print {

@@ -4,6 +4,14 @@ import {
   type SalePaymentMethod,
 } from "../../constants/paymentMethods";
 
+const moneyInr = (value: number) =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(value) || 0);
+
 type BillingTotalsProps = {
   previousDiscount: number;
   discountMode: "percent" | "amount";
@@ -126,14 +134,14 @@ export function BillingTotals({
       <div className="bill-summary">
         <h3>Bill Summary</h3>
 
-        <p>Subtotal: &#8377;{subtotal.toFixed(2)}</p>
-        <p>Discount: &#8377;{discountAmount.toFixed(2)}</p>
+        <p>Subtotal: {moneyInr(subtotal)}</p>
+        <p>Discount: {moneyInr(discountAmount)}</p>
 
         {gstEnabled && (
-          <p>GST ({gstRate}%): &#8377;{gstAmount.toFixed(2)}</p>
+          <p>GST ({gstRate}%): {moneyInr(gstAmount)}</p>
         )}
 
-        <h2>Grand Total: &#8377;{finalTotal.toFixed(2)}</h2>
+        <h2>Grand Total: {moneyInr(finalTotal)}</h2>
 
         <div style={{ margin: "12px 0" }}>
           <label

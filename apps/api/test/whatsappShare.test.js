@@ -250,3 +250,86 @@ test("SERVE_WEB=true serves index.html for /bill/:token deep links with X-Robots
   assert.equal(res.headers.get("x-robots-tag"), "noindex");
   assert.equal(res.headers.get("referrer-policy"), "no-referrer");
 });
+
+test("GET /api/public/bill/:token falls back cleanly if sales.gst_rate column is not yet migrated", async () => {
+  const supabasePath = path.resolve(__dirname, "../supabase.js");
+  const nativeSessionsPath = path.resolve(__dirname, "../nativeSessions.js");
+  const rawToken = "valid_fallback_token_1234567890";
+  const publicBillsTemp = require("../routes/publicBills");
+  const tokenHash = publicBillsTemp.hashShareToken(rawToken);
+
+  const mockSupabase = {
+    from(table) {
+      let selectedCols = "";
+      const chain = {
+        select(cols) { selectedCols = cols || ""; return chain; },
+        eq() { return chain; },
+        order() { return chain; },
+        then(resolve, reject) {
+          if (table === "sale_items") {
+            return Promise.resolve({
+              data: [{ quantity: 2, selling_price: 500, line_total: 1000, warranty_enabled: false, serial_number: null, serial_numbers: [], products: { product_name: "Cable", product_code: "CAB-1" } }],
+              error: null,
+            }).then(resolve, reject);
+          }
+          return Promise.resolve({ data: [], error: null }).then(resolve, reject);
+        },
+        async maybeSingle() {
+          if (table === "invoice_share_tokens") {
+            return {
+              data: { id: "t1", sale_id: SALE_ID, branch_id: BRANCH_A, expires_at: "2099-01-01T00:00:00.000Z", revoked_at: null },
+              error: null,
+            };
+          }
+          if (table === "sales") {
+            if (selectedCols.includes("gst_rate")) {
+              return { data: null, error: { code: "42703", message: "column sales.gst_rate does not exist" } };
+            }
+            return {
+              data: {
+                invoice_number: "MT-0005",
+                invoice_date: "2026-12-12T10:00:00.000Z",
+                customer_name: "Kiran",
+                customer_mobile: "9876501234",
+                payment_method: "cash",
+                subtotal: 1000,
+                discount_amount: 0,
+                gst_enabled: false,
+                gst_amount: 0,
+                grand_total: 1000,
+                status: "completed",
+                cancellation_reason: null,
+              },
+              error: null,
+            };
+          }
+          if (table === "branches") {
+            return { data: { branch_name: "Main", branch_code: "BR1" }, error: null };
+          }
+          return { data: null, error: null };
+        },
+      };
+      return chain;
+    },
+  };
+
+  require.cache[supabasePath] = { id: supabasePath, filename: supabasePath, loaded: true, exports: mockSupabase };
+  require.cache[nativeSessionsPath] = {
+    id: nativeSessionsPath,
+    filename: nativeSessionsPath,
+    loaded: true,
+    exports: { getNativePool() { throw new Error("Not used"); }, async getNativeSession() { return null; } },
+  };
+  delete require.cache[require.resolve("../routes/publicBills")];
+  const publicBills = require("../routes/publicBills");
+  publicBills.publicBillHits.clear();
+  assert.ok(tokenHash);
+
+  const app = express();
+  app.use("/api/public", publicBills);
+
+  const res = await request(app, "GET", `/api/public/bill/${rawToken}`, { auth: false });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.data.sale.invoice_number, "MT-0005");
+  assert.equal(res.json.data.sale.customer_mobile, "******1234");
+});

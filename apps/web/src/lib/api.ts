@@ -38,6 +38,7 @@ export async function apiFetch<T = Record<string, unknown>>(
     : `${API_URL}${path.startsWith("/") ? path : `/${path}`}`;
 
   const response = await fetch(url, {
+    cache: !rest.method || rest.method.toUpperCase() === "GET" ? "no-store" : rest.cache,
     ...rest,
     headers,
     body,

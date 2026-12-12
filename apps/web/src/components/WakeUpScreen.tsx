@@ -12,7 +12,7 @@ export function WakeUpScreen({
 }) {
   const [ready, setReady] = useState(false);
   const [waking, setWaking] = useState(false);
-  const [attempts, setAttempts] = useState(0);
+  const [attempts, setAttempts] = useState(1);
 
   useEffect(() => {
     let active = true;
@@ -23,7 +23,7 @@ export function WakeUpScreen({
       const timeoutId = window.setTimeout(() => controller.abort(), 3000);
       const showTimer = window.setTimeout(() => {
         if (active) setWaking(true);
-      }, 400);
+      }, 1500);
 
       try {
         const res = await fetch(`${API_URL}/api/health`, {

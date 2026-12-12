@@ -4,7 +4,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { FeedbackContext, type ConfirmOptions } from "./feedbackContext";
+import {
+  FeedbackContext,
+  type ConfirmOptions,
+  type PromptOptions,
+} from "./feedbackContext";
 
 type ToastKind = "success" | "error" | "info";
 type ToastItem = { id: number; kind: ToastKind; message: string };
@@ -14,7 +18,12 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   const [confirmState, setConfirmState] = useState<
     (ConfirmOptions & { open: true }) | null
   >(null);
+  const [promptState, setPromptState] = useState<
+    (PromptOptions & { open: true }) | null
+  >(null);
+  const [promptValue, setPromptValue] = useState("");
   const resolverRef = useRef<((accepted: boolean) => void) | null>(null);
+  const promptResolverRef = useRef<((value: string | null) => void) | null>(null);
   const nextIdRef = useRef(1);
 
   const pushToast = useCallback((kind: ToastKind, message: string) => {
@@ -22,7 +31,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => [...prev, { id, kind, message }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 4500);
+    }, 5000);
   }, []);
 
   const confirm = useCallback((options: ConfirmOptions) => {
@@ -32,10 +41,28 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const prompt = useCallback((options: PromptOptions) => {
+    return new Promise<string | null>((resolve) => {
+      promptResolverRef.current = resolve;
+      setPromptValue("");
+      setPromptState({ ...options, open: true });
+    });
+  }, []);
+
   const closeConfirm = (accepted: boolean) => {
     setConfirmState(null);
     resolverRef.current?.(accepted);
     resolverRef.current = null;
+  };
+
+  const closePrompt = (submitted: boolean) => {
+    const trimmed = promptValue.trim();
+    if (submitted && promptState?.required && !trimmed) {
+      return;
+    }
+    setPromptState(null);
+    promptResolverRef.current?.(submitted ? trimmed : null);
+    promptResolverRef.current = null;
   };
 
   return (
@@ -47,6 +74,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
           info: (msg) => pushToast("info", msg),
         },
         confirm,
+        prompt,
       }}
     >
       {children}
@@ -87,6 +115,52 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
                 onClick={() => closeConfirm(true)}
               >
                 {confirmState.confirmLabel || "Confirm"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {promptState && (
+        <div className="mt-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="mt-modal-card">
+            <h3>{promptState.title}</h3>
+            <p>{promptState.message}</p>
+            <input
+              autoFocus
+              type="text"
+              value={promptValue}
+              onChange={(e) => setPromptValue(e.target.value)}
+              placeholder={promptState.placeholder || "Enter details..."}
+              style={{
+                width: "100%",
+                padding: "9px 11px",
+                borderRadius: "8px",
+                border: "1px solid var(--border-color, #cbd5e1)",
+                marginBottom: "16px",
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  closePrompt(true);
+                }
+              }}
+            />
+            <div className="mt-modal-actions">
+              <button
+                type="button"
+                className="module-secondary"
+                onClick={() => closePrompt(false)}
+              >
+                {promptState.cancelLabel || "Cancel"}
+              </button>
+              <button
+                type="button"
+                className={promptState.danger ? "mt-btn-danger" : "module-primary"}
+                disabled={Boolean(promptState.required && !promptValue.trim())}
+                onClick={() => closePrompt(true)}
+              >
+                {promptState.confirmLabel || "Submit"}
               </button>
             </div>
           </div>

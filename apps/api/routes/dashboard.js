@@ -160,13 +160,13 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
         from,
         to,
         branchFilter,
-        "id, branch_id, grand_total, payment_method, status, invoice_date, sale_items(product_id, quantity, selling_price, line_total)"
+        "id, branch_id, subtotal, discount_amount, grand_total, payment_method, status, invoice_date, sale_items(product_id, quantity, selling_price, line_total)"
       ),
       fetchPagedSales(
         yesterdayBounds.fromIso,
         yesterdayBounds.toIso,
         branchFilter,
-        "id, branch_id, grand_total, payment_method, status, sale_items(product_id, quantity, selling_price, line_total)"
+        "id, branch_id, subtotal, discount_amount, grand_total, payment_method, status, sale_items(product_id, quantity, selling_price, line_total)"
       ),
       fetchPagedSales(
         sixMonthsStart,
@@ -194,8 +194,9 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
         return query;
       })(),
       supabaseAdmin
-        .from("purchase_items")
-        .select("product_id, purchase_price, created_at, purchases(branch_id)")
+        .from("purchases")
+        .select("branch_id, purchase_date, created_at, purchase_items(product_id, purchase_price)")
+        .order("purchase_date", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(1000),
       supabaseAdmin
@@ -219,22 +220,25 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
       productsResult.error,
       customersResult.error,
       lowStockResult.error,
+      purchaseCostResult.error,
     ].find(Boolean);
     if (failed) throw failed;
 
     const costByProductBranch = new Map();
-    for (const row of purchaseCostResult.data || []) {
-      if (!row.product_id || row.purchase_price === null || row.purchase_price === undefined) {
-        continue;
-      }
-      const pBranch = row.purchases?.branch_id || "";
-      const branchKey = `${pBranch}:${row.product_id}`;
-      if (pBranch && !costByProductBranch.has(branchKey)) {
-        costByProductBranch.set(branchKey, Number(row.purchase_price));
-      }
-      const fallbackKey = `*:${row.product_id}`;
-      if (!costByProductBranch.has(fallbackKey)) {
-        costByProductBranch.set(fallbackKey, Number(row.purchase_price));
+    for (const purchase of purchaseCostResult.data || []) {
+      const pBranch = purchase.branch_id || "";
+      for (const item of purchase.purchase_items || []) {
+        if (!item.product_id || item.purchase_price === null || item.purchase_price === undefined) {
+          continue;
+        }
+        const branchKey = `${pBranch}:${item.product_id}`;
+        if (pBranch && !costByProductBranch.has(branchKey)) {
+          costByProductBranch.set(branchKey, Number(item.purchase_price));
+        }
+        const fallbackKey = `*:${item.product_id}`;
+        if (!costByProductBranch.has(fallbackKey)) {
+          costByProductBranch.set(fallbackKey, Number(item.purchase_price));
+        }
       }
     }
 

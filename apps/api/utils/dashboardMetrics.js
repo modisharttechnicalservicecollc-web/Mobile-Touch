@@ -12,7 +12,7 @@ function round2(value) {
 function calcPctChange(current, previous) {
   const cur = Number(current) || 0;
   const prev = Number(previous) || 0;
-  if (prev === 0) return cur === 0 ? 0 : 100;
+  if (prev === 0) return cur === 0 ? 0 : null;
   return Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10;
 }
 
@@ -43,6 +43,13 @@ function computeGrossProfit(salesRows, costByProductBranch) {
     if (String(sale.status || "completed").toLowerCase() !== "completed") continue;
 
     const items = sale.sale_items || [];
+    const billSubtotal = Number(sale.subtotal || 0);
+    const billDiscount = Number(sale.discount_amount || 0);
+    const discountFactor =
+      billSubtotal > 0 && billDiscount > 0
+        ? Math.max(0, (billSubtotal - billDiscount) / billSubtotal)
+        : 1;
+
     let saleMissingCostItems = 0;
     let saleProfit = 0;
 
@@ -63,7 +70,8 @@ function computeGrossProfit(salesRows, costByProductBranch) {
         item.line_total !== undefined && item.line_total !== null
           ? Number(item.line_total)
           : sellPrice * qty;
-      saleProfit += lineTotal - Number(unitCost) * qty;
+      const netLineRevenue = lineTotal * discountFactor;
+      saleProfit += netLineRevenue - Number(unitCost) * qty;
     }
 
     if (saleMissingCostItems > 0) {

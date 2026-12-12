@@ -113,9 +113,14 @@ function AppShell() {
   const [accessError, setAccessError] = useState("");
 
   const [branding, setBranding] = useState<BrandingInfo>(DEFAULT_BRANDING);
-  const [theme, setTheme] = useState<"light" | "dark">(() =>
-    localStorage.getItem("mt_theme") === "dark" ? "dark" : "light"
-  );
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    const saved = localStorage.getItem("mt_theme");
+    if (saved === "dark" || saved === "light") return saved;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
+      return "dark";
+    }
+    return "light";
+  });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
@@ -148,7 +153,12 @@ function AppShell() {
     return () => window.clearTimeout(timer);
   }, [profile?.branch_id, refreshBranding]);
 
+  const lastProfileJsonRef = useRef<string>("");
   const sessionTokenRef = useRef<string | null>(null);
+
+  const handleConsumePrefill = useCallback(() => {
+    setPrefillReorder(null);
+  }, []);
   const currentUserIdRef = useRef<string | null>(null);
   const verifiedUserIdRef = useRef<string | null>(null);
 
@@ -229,9 +239,18 @@ function AppShell() {
 
         const data = result.profile;
         const isInitialVerification = verifiedUserIdRef.current !== activeUserId;
+        const nextJson = JSON.stringify({
+          full_name: data.full_name,
+          role: data.role,
+          branch_id: data.branch_id,
+          is_active: data.is_active,
+        });
 
         verifiedUserIdRef.current = activeUserId;
-        setProfile(data);
+        if (nextJson !== lastProfileJsonRef.current) {
+          lastProfileJsonRef.current = nextJson;
+          setProfile(data);
+        }
         if (isInitialVerification) {
           setActive(data.role === "staff" ? "Billing" : "Dashboard");
         }
@@ -404,10 +423,18 @@ function AppShell() {
         <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
           <div className="brand">
             <BrandLogo logoUrl={branding.logo_url} shopName={branding.shop_name} size={40} />
-            <div>
+            <div style={{ flex: 1, minWidth: 0 }}>
               <h2>{branding.shop_name}</h2>
               <span>Shop Management</span>
             </div>
+            <button
+              type="button"
+              className="sidebar-close-btn"
+              aria-label="Close navigation menu"
+              onClick={() => setSidebarOpen(false)}
+            >
+              ✕
+            </button>
           </div>
 
           <nav>
@@ -621,7 +648,7 @@ function AppShell() {
               ) : active === "Purchases" ? (
                 <Purchases
                   prefillReorder={prefillReorder}
-                  onConsumePrefill={() => setPrefillReorder(null)}
+                  onConsumePrefill={handleConsumePrefill}
                 />
               ) : active === "Customers" ? (
                 <Customers />

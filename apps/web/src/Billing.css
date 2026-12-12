@@ -586,3 +586,63 @@
     font-size: 18px;
   }
 }
+
+.billing-mobile-sticky-bar {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .billing-page {
+    padding-bottom: 84px;
+  }
+
+  .billing-mobile-sticky-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 120;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--bg-surface, #ffffff);
+    color: var(--text-primary, #172033);
+    border-top: 1px solid var(--border-color, #e2e8f0);
+    box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.14);
+  }
+
+  .billing-mobile-sticky-bar small {
+    display: block;
+    font-size: 11px;
+    color: var(--text-secondary, #526277);
+  }
+
+  .billing-mobile-sticky-bar strong {
+    font-size: 16px;
+  }
+}
+
+[data-theme="dark"] .billing-page,
+[data-theme="dark"] .product-panel,
+[data-theme="dark"] .cart-panel,
+[data-theme="dark"] .customer-field,
+[data-theme="dark"] .discount-section,
+[data-theme="dark"] .gst-section,
+[data-theme="dark"] .bill-summary,
+[data-theme="dark"] .selected-details {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-color);
+}
+
+[data-theme="dark"] .demo-product {
+  background: #0f172a;
+  color: var(--text-primary);
+  border-color: var(--border-color);
+}
+
+[data-theme="dark"] .demo-product strong {
+  color: var(--text-primary);
+}
