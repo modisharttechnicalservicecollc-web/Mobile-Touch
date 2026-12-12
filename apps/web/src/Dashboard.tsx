@@ -1,9 +1,54 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "./lib/api";
+import { TableSkeleton } from "./components/ui/Skeleton";
 import {
   PAYMENT_METHOD_LABELS,
   SALE_PAYMENT_METHODS,
 } from "./constants/paymentMethods";
+
+function AnimatedKpiValue({
+  target,
+  format,
+}: {
+  target: number;
+  format: (value: number) => string;
+}) {
+  const hasAnimatedRef = useRef(false);
+  const [animatedValue, setAnimatedValue] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (hasAnimatedRef.current) return;
+    hasAnimatedRef.current = true;
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+    if (prefersReducedMotion || target === 0) return;
+
+    const durationMs = 480;
+    let rafId = 0;
+    let startTime = 0;
+
+    const step = (now: number) => {
+      if (!startTime) startTime = now;
+      const elapsed = now - startTime;
+      const progress = Math.min(1, elapsed / durationMs);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      if (progress < 1) {
+        setAnimatedValue(target * eased);
+        rafId = window.requestAnimationFrame(step);
+      } else {
+        setAnimatedValue(null);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [target]);
+
+  return <h2>{format(animatedValue ?? target)}</h2>;
+}
 
 type SaleItem = {
   quantity: number;
@@ -194,10 +239,12 @@ export default function Dashboard({
   }, [branchId, role, selectedBranchId]);
 
   const stats = useMemo(() => {
+    const formatInt = (n: number) => Math.round(n).toLocaleString("en-IN");
     const base = [
       {
         title: "Today's Sales",
-        value: money(data.todaySales),
+        numericValue: data.todaySales,
+        format: money,
         pct: data.yesterdayComparison.salesPct,
         icon: "₹",
         color: "blue",
@@ -205,7 +252,8 @@ export default function Dashboard({
       },
       {
         title: "Bills",
-        value: data.todayBills.toLocaleString("en-IN"),
+        numericValue: data.todayBills,
+        format: formatInt,
         pct: data.yesterdayComparison.billsPct,
         icon: "▣",
         color: "green",
@@ -213,7 +261,8 @@ export default function Dashboard({
       },
       {
         title: "Cash Collected",
-        value: money(data.todayCashCollected),
+        numericValue: data.todayCashCollected,
+        format: money,
         pct: data.yesterdayComparison.cashPct,
         icon: "₹",
         color: "orange",
@@ -224,7 +273,8 @@ export default function Dashboard({
     if (role === "owner" && data.todayGrossProfit !== null) {
       base.push({
         title: "Gross Profit",
-        value: money(data.todayGrossProfit),
+        numericValue: data.todayGrossProfit,
+        format: money,
         pct: data.yesterdayComparison.profitPct,
         icon: "↗",
         color: "purple",
@@ -305,7 +355,7 @@ export default function Dashboard({
             {loading ? (
               <div className="skeleton" style={{ margin: "8px 0" }} />
             ) : (
-              <h2>{stat.value}</h2>
+              <AnimatedKpiValue target={stat.numericValue} format={stat.format} />
             )}
             <PctBadge pct={stat.pct} />
             {stat.note && (
@@ -457,7 +507,7 @@ export default function Dashboard({
           </div>
 
           {loading ? (
-            <div className="skeleton" style={{ height: "140px" }} />
+            <TableSkeleton rows={4} />
           ) : data.recentSales.length === 0 ? (
             <div className="empty-state">No bills recorded yet.</div>
           ) : (

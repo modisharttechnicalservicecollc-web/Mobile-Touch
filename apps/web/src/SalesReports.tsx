@@ -5,6 +5,7 @@ import { formatPaymentMethod } from "./constants/paymentMethods";
 import { reprintSavedInvoice } from "./components/billing/reprintInvoice";
 import { shareSaleOnWhatsApp } from "./components/billing/whatsappShare";
 import { useFeedback } from "./components/ui/feedbackContext";
+import { TableSkeleton } from "./components/ui/Skeleton";
 
 type Sale = {
   id: string;
@@ -393,9 +394,9 @@ export default function SalesReports({ role = "" }: { role?: string }) {
         </div>
 
         {loading ? (
-          <p style={{ padding: "24px", color: "#526277" }}>
-            Loading bill history...
-          </p>
+          <div style={{ padding: "12px 20px" }}>
+            <TableSkeleton rows={5} />
+          </div>
         ) : filteredSales.length === 0 ? (
           <p style={{ padding: "24px", color: "#526277", textAlign: "center" }}>
             No bills found.

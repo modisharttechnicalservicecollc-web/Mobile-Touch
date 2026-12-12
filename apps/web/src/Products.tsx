@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "./lib/api";
+import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import "./Products.css";
 
 type Branch = {
@@ -352,7 +353,12 @@ const [categorySaving, setCategorySaving] = useState(false);
   }, [products, search, categoryFilter, showInactive, categories]);
 
   if (loading) {
-    return <div className="products-page">Loading products...</div>;
+    return (
+      <div className="products-page" style={{ display: "grid", gap: "16px" }}>
+        <CardSkeleton />
+        <TableSkeleton rows={6} />
+      </div>
+    );
   }
 
   return (

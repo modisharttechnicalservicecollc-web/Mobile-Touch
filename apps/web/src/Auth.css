@@ -4,7 +4,12 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: linear-gradient(135deg, #0f172a, var(--brand-primary, #243e70));
+  background-color: #0b162d;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.11) 1px, transparent 1px),
+    radial-gradient(circle at 50% 24%, rgba(37, 99, 235, 0.24), transparent 56%),
+    linear-gradient(145deg, #0b162d 0%, #13254a 55%, var(--brand-primary, #243e70) 100%);
+  background-size: 22px 22px, 100% 100%, 100% 100%;
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
@@ -14,12 +19,25 @@
   background: white;
   padding: 38px;
   border-radius: 16px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
 }
 
 .auth-brand {
+  position: relative;
   text-align: center;
   margin-bottom: 30px;
+}
+
+.auth-brand::before {
+  content: "";
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 120px;
+  height: 92px;
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.22) 0%, rgba(32, 182, 160, 0.12) 45%, transparent 72%);
+  pointer-events: none;
 }
 
 .auth-brand-icon {

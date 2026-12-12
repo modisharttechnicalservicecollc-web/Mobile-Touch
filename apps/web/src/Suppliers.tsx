@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "./lib/api";
+import { TableSkeleton } from "./components/ui/Skeleton";
 import "./Suppliers.css";
 
 type Supplier = {
@@ -308,7 +309,7 @@ export default function Suppliers() {
         </div>
 
         {loading ? (
-          <p className="supplier-empty">Loading suppliers...</p>
+          <TableSkeleton rows={5} />
         ) : filteredSuppliers.length === 0 ? (
           <p className="supplier-empty">
             No suppliers found. Click Add Supplier to create one.

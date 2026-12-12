@@ -1044,7 +1044,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
           onAddToBill={addToBill}
         />
 
-        <section className="cart-panel">
+        <section className="cart-panel" id="billing-cart-panel">
           <h2>Current Bill</h2>
 
           <CustomerLookupCard
@@ -1117,7 +1117,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
         </section>
       </div>
 
-      <section className="cart-panel" style={{ marginTop: "20px" }}>
+      <section className="cart-panel" id="billing-recent-bills" style={{ marginTop: "20px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
           <h2 style={{ margin: 0 }}>Today&apos;s Recent Bills</h2>
           <button

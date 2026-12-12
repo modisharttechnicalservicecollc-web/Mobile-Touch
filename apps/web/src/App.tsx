@@ -677,6 +677,79 @@ function AppShell() {
             </Suspense>
           </section>
         </main>
+
+        <nav className="mobile-bottom-nav" aria-label="Quick mobile navigation">
+          <button
+            type="button"
+            className={`mobile-bottom-nav-item ${active === "Billing" && !sidebarOpen ? "active" : ""}`}
+            onClick={() => {
+              handleNavigate("Billing");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          >
+            <span className="mobile-bottom-nav-icon" aria-hidden="true">▣</span>
+            <span>Billing</span>
+          </button>
+
+          {profile.role === "staff" ? (
+            <>
+              <button
+                type="button"
+                className="mobile-bottom-nav-item"
+                onClick={() => {
+                  handleNavigate("Billing");
+                  window.setTimeout(() => {
+                    document.getElementById("billing-recent-bills")?.scrollIntoView({ behavior: "smooth" });
+                  }, 60);
+                }}
+              >
+                <span className="mobile-bottom-nav-icon" aria-hidden="true">≡</span>
+                <span>Recent Bills</span>
+              </button>
+              <button
+                type="button"
+                className="mobile-bottom-nav-item"
+                onClick={() => {
+                  handleNavigate("Billing");
+                  window.setTimeout(() => {
+                    document.getElementById("billing-cart-panel")?.scrollIntoView({ behavior: "smooth" });
+                  }, 60);
+                }}
+              >
+                <span className="mobile-bottom-nav-icon" aria-hidden="true">⊠</span>
+                <span>Cart</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={`mobile-bottom-nav-item ${active === "Dashboard" && !sidebarOpen ? "active" : ""}`}
+                onClick={() => handleNavigate("Dashboard")}
+              >
+                <span className="mobile-bottom-nav-icon" aria-hidden="true">⌂</span>
+                <span>Dashboard</span>
+              </button>
+              <button
+                type="button"
+                className={`mobile-bottom-nav-item ${active === "Sales Reports" && !sidebarOpen ? "active" : ""}`}
+                onClick={() => handleNavigate("Sales Reports")}
+              >
+                <span className="mobile-bottom-nav-icon" aria-hidden="true">▥</span>
+                <span>Sales</span>
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            className={`mobile-bottom-nav-item ${sidebarOpen ? "active" : ""}`}
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            <span className="mobile-bottom-nav-icon" aria-hidden="true">☰</span>
+            <span>Menu</span>
+          </button>
+        </nav>
       </div>
     );
   })();

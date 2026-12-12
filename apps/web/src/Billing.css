@@ -185,14 +185,21 @@
   color: #263b55;
   text-align: left;
   cursor: pointer;
-  transition: all 0.18s ease;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease, background-color 150ms ease;
 }
 
-.demo-product:hover:not(:disabled) {
-  border-color: #0b947c;
-  background: #f5fbf9;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(11, 148, 124, 0.08);
+@media (hover: hover) {
+  .demo-product:hover:not(:disabled) {
+    border-color: #0b947c;
+    background: #f5fbf9;
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(11, 148, 124, 0.12);
+  }
+}
+
+.demo-product:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .demo-product:disabled {

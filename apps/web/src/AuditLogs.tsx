@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "./lib/api";
+import { TableSkeleton } from "./components/ui/Skeleton";
 import "./Modules.css";
 
 type Branch = { id: string; branch_code: string; branch_name: string };
@@ -155,7 +156,7 @@ export default function AuditLogs() {
         {error && <div className="module-alert module-error">{error}</div>}
 
         {loading ? (
-          <p className="module-empty">Loading audit logs…</p>
+          <TableSkeleton rows={6} />
         ) : logs.length === 0 ? (
           <p className="module-empty">No audit log entries match the selected filters.</p>
         ) : (
