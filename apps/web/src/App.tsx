@@ -1,9 +1,10 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import "./App.css";
 import Auth from "./Auth";
 import { supabase } from "./lib/supabase";
 import { apiFetch } from "./lib/api";
+import { classifyAuthTransition } from "./lib/authSessionTransition";
 import {
   applyBrandingToDocument,
   DEFAULT_BRANDING,
@@ -14,6 +15,7 @@ import { BrandLogo } from "./components/ui/BrandLogo";
 import { FeedbackProvider } from "./components/ui/FeedbackProvider";
 import { WakeUpScreen } from "./components/WakeUpScreen";
 import { PwaUpdateBanner } from "./components/PwaUpdateBanner";
+import { clearAllBillingDrafts } from "./components/billing/billingDraft";
 
 const Billing = lazy(() => import("./Billing"));
 const Purchases = lazy(() => import("./Purchases"));
@@ -146,29 +148,42 @@ function AppShell() {
     return () => window.clearTimeout(timer);
   }, [profile?.branch_id, refreshBranding]);
 
+  const sessionTokenRef = useRef<string | null>(null);
+  const currentUserIdRef = useRef<string | null>(null);
+  const verifiedUserIdRef = useRef<string | null>(null);
+
   // Check login session
   useEffect(() => {
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
       if (mounted) {
-        setSession(session);
-        setProfileLoading(Boolean(session));
+        sessionTokenRef.current = initialSession?.access_token ?? null;
+        currentUserIdRef.current = initialSession?.user.id ?? null;
+        setSession(initialSession);
+        setProfileLoading(Boolean(initialSession));
         setAuthLoading(false);
       }
     });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (mounted) {
-        setSession(nextSession);
-        if (!nextSession) {
-          setProfile(null);
-          setProfileLoading(false);
-        } else {
-          setProfileLoading(true);
-        }
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (!mounted) return;
+      const nextUserId = nextSession?.user.id ?? null;
+      const transition = classifyAuthTransition(event, currentUserIdRef.current, nextUserId);
+
+      sessionTokenRef.current = nextSession?.access_token ?? null;
+      currentUserIdRef.current = nextUserId;
+      setSession(nextSession);
+
+      if (transition.action === "signed_out") {
+        verifiedUserIdRef.current = null;
+        clearAllBillingDrafts();
+        setProfile(null);
+        setProfileLoading(false);
+      } else if (transition.action === "new_sign_in") {
+        setProfileLoading(true);
       }
     });
 
@@ -178,23 +193,23 @@ function AppShell() {
     };
   }, []);
 
-  const sessionToken = session?.access_token ?? null;
   const sessionUserId = session?.user.id ?? null;
 
   useEffect(() => {
     let activeEffect = true;
     let isSigningOut = false;
     let isChecking = false;
-    let hasVerifiedProfile = false;
 
-    if (!sessionToken || !sessionUserId) {
+    if (!sessionUserId) {
+      verifiedUserIdRef.current = null;
       return;
     }
 
-    const accessToken = sessionToken;
+    const activeUserId = sessionUserId;
 
     async function verifyProfile() {
-      if (isChecking || isSigningOut) return;
+      const accessToken = sessionTokenRef.current;
+      if (!accessToken || isChecking || isSigningOut) return;
       isChecking = true;
 
       try {
@@ -205,7 +220,7 @@ function AppShell() {
         if (!activeEffect || isSigningOut) return;
 
         if (!result.profile) {
-          if (!hasVerifiedProfile) {
+          if (verifiedUserIdRef.current !== activeUserId) {
             setAccessError("Profile verification failed. Please check your connection and try again.");
           }
           setProfileLoading(false);
@@ -213,9 +228,9 @@ function AppShell() {
         }
 
         const data = result.profile;
-        const isInitialVerification = !hasVerifiedProfile;
+        const isInitialVerification = verifiedUserIdRef.current !== activeUserId;
 
-        hasVerifiedProfile = true;
+        verifiedUserIdRef.current = activeUserId;
         setProfile(data);
         if (isInitialVerification) {
           setActive(data.role === "staff" ? "Billing" : "Dashboard");
@@ -227,6 +242,7 @@ function AppShell() {
         const apiErr = err as Error & { status?: number };
         if (apiErr.status === 403) {
           isSigningOut = true;
+          verifiedUserIdRef.current = null;
           setAccessError(
             apiErr.message || "Your account does not have permission. Please contact the owner."
           );
@@ -240,7 +256,7 @@ function AppShell() {
           }
           return;
         }
-        if (!hasVerifiedProfile) {
+        if (verifiedUserIdRef.current !== activeUserId) {
           setAccessError(
             "Profile verification failed. Please check your connection and try again."
           );
@@ -252,12 +268,16 @@ function AppShell() {
     }
 
     void verifyProfile();
-    const interval = window.setInterval(verifyProfile, 30000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) {
+        void verifyProfile();
+      }
+    }, 30000);
     return () => {
       activeEffect = false;
       window.clearInterval(interval);
     };
-  }, [sessionToken, sessionUserId]);
+  }, [sessionUserId]);
 
   // Load owner's branch list for top-bar selector
   useEffect(() => {
@@ -306,6 +326,7 @@ function AppShell() {
   }, [profile]);
 
   async function handleLogout() {
+    clearAllBillingDrafts();
     await supabase.auth.signOut();
     setProfile(null);
     setUserMenuOpen(false);
@@ -596,7 +617,7 @@ function AppShell() {
               ) : active === "Inventory & Stock" ? (
                 <Inventory />
               ) : active === "Billing" ? (
-                <Billing />
+                <Billing userId={session.user.id} />
               ) : active === "Purchases" ? (
                 <Purchases
                   prefillReorder={prefillReorder}
@@ -624,7 +645,7 @@ function AppShell() {
                 (profile.role === "owner" || profile.role === "admin") ? (
                 <Settings onBrandingUpdated={() => void refreshBranding(profile.branch_id)} />
               ) : (
-                <Billing />
+                <Billing userId={session.user.id} />
               )}
             </Suspense>
           </section>

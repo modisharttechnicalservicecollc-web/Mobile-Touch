@@ -10,6 +10,12 @@ import {
 } from "./components/billing/barcodeScanner";
 import { shareSaleOnWhatsApp } from "./components/billing/whatsappShare";
 import {
+  clearBillingDraft,
+  getBillingDraftKey,
+  loadBillingDraft,
+  saveBillingDraft,
+} from "./components/billing/billingDraft";
+import {
   calculateDiscountAmount,
   calculateGrandTotal,
   calculateGstAmount,
@@ -48,7 +54,7 @@ type RecentBill = {
   invoice_date: string;
 };
 
-export default function Billing() {
+export default function Billing({ userId = "default" }: { userId?: string }) {
   const [search, setSearch] = useState("");
   const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
@@ -96,6 +102,8 @@ export default function Billing() {
     invoice_number: string;
   } | null>(null);
   const scanInputRef = useRef<HTMLInputElement | null>(null);
+  const draftReadyRef = useRef(false);
+  const [restoredDraftBanner, setRestoredDraftBanner] = useState(false);
   const [scanFeedback, setScanFeedback] = useState<{
     kind: "success" | "error";
     message: string;
@@ -159,6 +167,25 @@ export default function Billing() {
         setBranchStockLoadError("");
         setInvoiceBranch(result.invoice_branch || null);
         setProductLoadError("");
+
+        const savedDraft = loadBillingDraft(getBillingDraftKey(userId, branchId));
+        if (savedDraft) {
+          setCart(savedDraft.cart);
+          setCustomerName(savedDraft.customerName);
+          setCustomerMobile(savedDraft.customerMobile);
+          setAlternate(savedDraft.alternate);
+          setAddress(savedDraft.address);
+          setCustomerId(savedDraft.customerId);
+          setCustomerStatus(savedDraft.customerStatus);
+          setPaymentMethod(savedDraft.paymentMethod);
+          setDiscountMode(savedDraft.discountMode);
+          setDiscountValue(savedDraft.discountValue);
+          setDiscountApplied(savedDraft.discountApplied);
+          setGstEnabled(savedDraft.gstEnabled);
+          setGstRate(savedDraft.gstRate);
+          setRestoredDraftBanner(true);
+        }
+        draftReadyRef.current = true;
         setProductsLoading(false);
       } catch (error) {
         console.error("Billing initialization error:", error);
@@ -170,7 +197,42 @@ export default function Billing() {
     }
 
     void loadBillingData();
-  }, []);
+  }, [userId]);
+
+  useEffect(() => {
+    if (!draftReadyRef.current || !selectedBranch) return;
+    saveBillingDraft(getBillingDraftKey(userId, selectedBranch), {
+      cart,
+      customerName,
+      customerMobile,
+      alternate,
+      address,
+      customerId,
+      customerStatus,
+      paymentMethod,
+      discountMode,
+      discountValue,
+      discountApplied,
+      gstEnabled,
+      gstRate,
+    });
+  }, [
+    address,
+    alternate,
+    cart,
+    customerId,
+    customerMobile,
+    customerName,
+    customerStatus,
+    discountApplied,
+    discountMode,
+    discountValue,
+    gstEnabled,
+    gstRate,
+    paymentMethod,
+    selectedBranch,
+    userId,
+  ]);
 
   const loadRecentBills = useCallback(async (branchId: string) => {
     if (!branchId) {
@@ -745,6 +807,10 @@ export default function Billing() {
       });
 
       setPaymentMethod("cash");
+      setRestoredDraftBanner(false);
+      if (selectedBranch) {
+        clearBillingDraft(getBillingDraftKey(userId, selectedBranch));
+      }
       if (result.sale_id) {
         setLastSavedSale({ id: result.sale_id, invoice_number: savedInvoiceNumber });
       }
@@ -823,6 +889,54 @@ export default function Billing() {
             onClick={() => selectedBranch && loadProducts(selectedBranch)}
           >
             Retry Loading
+          </button>
+        </div>
+      )}
+
+      {restoredDraftBanner && (
+        <div
+          role="status"
+          style={{
+            marginBottom: "14px",
+            padding: "10px 14px",
+            background: "#eff6ff",
+            border: "1px solid #93c5fd",
+            borderRadius: "8px",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "10px",
+            flexWrap: "wrap",
+            color: "#1e3a8a",
+          }}
+        >
+          <span>
+            <strong>Unsaved bill restored.</strong> Prices and stock are re-checked by the server on save.
+          </span>
+          <button
+            type="button"
+            className="remove-button"
+            onClick={() => {
+              setCart([]);
+              setCustomerName("");
+              setCustomerMobile("");
+              setAlternate("");
+              setAddress("");
+              setCustomerId(null);
+              setCustomerStatus("empty");
+              setPaymentMethod("cash");
+              setDiscountMode("percent");
+              setDiscountValue("");
+              setDiscountApplied(false);
+              setGstEnabled(false);
+              setGstRate("18");
+              setRestoredDraftBanner(false);
+              if (selectedBranch) {
+                clearBillingDraft(getBillingDraftKey(userId, selectedBranch));
+              }
+            }}
+          >
+            Discard
           </button>
         </div>
       )}
