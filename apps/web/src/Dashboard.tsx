@@ -1,25 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "./lib/api";
+import {
+  PAYMENT_METHOD_LABELS,
+  SALE_PAYMENT_METHODS,
+} from "./constants/paymentMethods";
 
 type SaleItem = {
   quantity: number;
   products: { product_name: string } | null;
 };
+
 type Sale = {
   id: string;
   invoice_number: string | null;
   customer_name: string | null;
   customer_mobile: string | null;
+  payment_method?: string | null;
   grand_total: number | string;
   status: "completed" | "cancelled";
   invoice_date: string;
   sale_items: SaleItem[];
-};
-
-type DashboardProps = {
-  role: "owner" | "admin" | "staff";
-  branchId: string | null;
-  onNavigate: (page: string) => void;
 };
 
 type LowStockItem = {
@@ -33,9 +33,38 @@ type LowStockItem = {
   low_stock_level: number;
 };
 
+type ChartPoint = { label: string; sales: number; bills: number };
+type BranchComparisonRow = {
+  branch_id: string;
+  branch_code: string;
+  branch_name: string;
+  sales: number;
+  bills: number;
+  cash_collected: number;
+};
+
 type DashboardData = {
   todaySales: number;
   todayBills: number;
+  todayCashCollected: number;
+  todayGrossProfit: number | null;
+  excludedProfitItemCount: number;
+  yesterdayComparison: {
+    salesPct: number;
+    billsPct: number;
+    cashPct: number;
+    profitPct: number | null;
+  };
+  paymentSplit: Record<string, number>;
+  salesChart: {
+    daily: ChartPoint[];
+    weekly: ChartPoint[];
+    monthly: ChartPoint[];
+  };
+  branchComparison: BranchComparisonRow[];
+  alerts: {
+    latestCashVariance: { closing_date: string; variance: number } | null;
+  };
   products: number;
   customers: number;
   recentSales: Sale[];
@@ -47,6 +76,14 @@ type DashboardData = {
 const initialData: DashboardData = {
   todaySales: 0,
   todayBills: 0,
+  todayCashCollected: 0,
+  todayGrossProfit: null,
+  excludedProfitItemCount: 0,
+  yesterdayComparison: { salesPct: 0, billsPct: 0, cashPct: 0, profitPct: null },
+  paymentSplit: { cash: 0, upi: 0, card: 0, other: 0 },
+  salesChart: { daily: [], weekly: [], monthly: [] },
+  branchComparison: [],
+  alerts: { latestCashVariance: null },
   products: 0,
   customers: 0,
   recentSales: [],
@@ -62,8 +99,34 @@ const money = (amount: number) =>
     maximumFractionDigits: 2,
   }).format(amount);
 
-export default function Dashboard({ role, branchId, onNavigate }: DashboardProps) {
-  const [data, setData] = useState(initialData);
+function PctBadge({ pct }: { pct: number }) {
+  const cls = pct > 0 ? "pct-up" : pct < 0 ? "pct-down" : "pct-flat";
+  const prefix = pct > 0 ? "+" : "";
+  return (
+    <span className={`pct-pill ${cls}`}>
+      {prefix}
+      {pct}% vs yesterday
+    </span>
+  );
+}
+
+export default function Dashboard({
+  role,
+  branchId,
+  selectedBranchId = "",
+  shopName = "Mobile Touch",
+  onNavigate,
+  onReorder,
+}: {
+  role: "owner" | "admin" | "staff";
+  branchId: string | null;
+  selectedBranchId?: string;
+  shopName?: string;
+  onNavigate: (page: string) => void;
+  onReorder?: (productId: string, targetBranchId: string) => void;
+}) {
+  const [data, setData] = useState<DashboardData>(initialData);
+  const [chartTab, setChartTab] = useState<"daily" | "weekly" | "monthly">("daily");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -81,22 +144,29 @@ export default function Dashboard({ role, branchId, onNavigate }: DashboardProps
           throw new Error("No branch is assigned to this account.");
         }
 
-        const result = await apiFetch<{
-          todaySales: number;
-          todayBills: number;
-          products: number;
-          customers: number;
-          recentSales: Sale[];
-          outOfStockCount?: number;
-          lowStockCount?: number;
-          lowStockItems?: LowStockItem[];
-        }>("/api/dashboard");
+        const params = new URLSearchParams();
+        if (role === "owner" && selectedBranchId) {
+          params.set("branch_id", selectedBranchId);
+        }
+        const query = params.toString() ? `?${params.toString()}` : "";
+        const result = await apiFetch<Partial<DashboardData>>(`/api/dashboard${query}`);
 
         if (!active) return;
 
         setData({
           todaySales: Number(result.todaySales || 0),
           todayBills: Number(result.todayBills || 0),
+          todayCashCollected: Number(result.todayCashCollected || 0),
+          todayGrossProfit:
+            result.todayGrossProfit === null || result.todayGrossProfit === undefined
+              ? null
+              : Number(result.todayGrossProfit),
+          excludedProfitItemCount: Number(result.excludedProfitItemCount || 0),
+          yesterdayComparison: result.yesterdayComparison || initialData.yesterdayComparison,
+          paymentSplit: result.paymentSplit || initialData.paymentSplit,
+          salesChart: result.salesChart || initialData.salesChart,
+          branchComparison: result.branchComparison || [],
+          alerts: result.alerts || { latestCashVariance: null },
           products: Number(result.products || 0),
           customers: Number(result.customers || 0),
           recentSales: (result.recentSales || []) as Sale[],
@@ -106,155 +176,390 @@ export default function Dashboard({ role, branchId, onNavigate }: DashboardProps
         });
       } catch (loadError) {
         if (!active) return;
-        setError(loadError instanceof Error ? loadError.message : "Unable to load dashboard data.");
+        setError(
+          loadError instanceof Error ? loadError.message : "Unable to load dashboard data."
+        );
       } finally {
         if (active) setLoading(false);
       }
     }
 
     void loadDashboard();
-    return () => { active = false; };
-  }, [branchId, role]);
+    return () => {
+      active = false;
+    };
+  }, [branchId, role, selectedBranchId]);
 
-  const stats = useMemo(() => [
-    { title: "Today's Sales", value: money(data.todaySales), icon: "₹", color: "blue", note: "Completed sales today" },
-    { title: "Total Bills", value: data.todayBills.toLocaleString("en-IN"), icon: "▣", color: "green", note: "Completed invoices today" },
-    { title: "Total Products", value: data.products.toLocaleString("en-IN"), icon: "▤", color: "orange", note: "Active products in catalogue" },
-    { title: "Total Customers", value: data.customers.toLocaleString("en-IN"), icon: "♙", color: "purple", note: "Active customer records" },
-  ], [data]);
+  const stats = useMemo(() => {
+    const base = [
+      {
+        title: "Today's Sales",
+        value: money(data.todaySales),
+        pct: data.yesterdayComparison.salesPct,
+        icon: "₹",
+        color: "blue",
+        note: "",
+      },
+      {
+        title: "Bills",
+        value: data.todayBills.toLocaleString("en-IN"),
+        pct: data.yesterdayComparison.billsPct,
+        icon: "▣",
+        color: "green",
+        note: "",
+      },
+      {
+        title: "Cash Collected",
+        value: money(data.todayCashCollected),
+        pct: data.yesterdayComparison.cashPct,
+        icon: "₹",
+        color: "orange",
+        note: "",
+      },
+    ];
+
+    if (role === "owner" && data.todayGrossProfit !== null) {
+      base.push({
+        title: "Gross Profit",
+        value: money(data.todayGrossProfit),
+        pct: Number(data.yesterdayComparison.profitPct || 0),
+        icon: "↗",
+        color: "purple",
+        note:
+          data.excludedProfitItemCount > 0
+            ? `Profit excludes ${data.excludedProfitItemCount} items with no cost price`
+            : "",
+      });
+    }
+
+    return base;
+  }, [data, role]);
+
+  const chartSeries = data.salesChart[chartTab] || [];
+  const maxChartSales = Math.max(1, ...chartSeries.map((pt) => pt.sales));
+  const totalSplit = Math.max(
+    1,
+    SALE_PAYMENT_METHODS.reduce((sum, m) => sum + Number(data.paymentSplit[m] || 0), 0)
+  );
 
   return (
     <>
-      <div className="welcome">
+      <div className="welcome-banner">
         <div>
-          <h1>Welcome to Mobile Touch</h1>
-          <p>Manage your mobile accessories shop from one place.</p>
+          <h1>Welcome to {shopName}</h1>
+          <p>
+            {data.products.toLocaleString("en-IN")} active products ·{" "}
+            {data.customers.toLocaleString("en-IN")} customers
+          </p>
         </div>
-        <div className="date-label">SHOP DASHBOARD</div>
+        <div className="live-alerts-row">
+          {data.outOfStockCount > 0 && (
+            <button
+              type="button"
+              className="live-alert-pill"
+              onClick={() => onNavigate("Inventory & Stock")}
+            >
+              {data.outOfStockCount} Out of stock
+            </button>
+          )}
+          {data.lowStockCount > 0 && (
+            <button
+              type="button"
+              className="live-alert-pill"
+              onClick={() => onNavigate("Inventory & Stock")}
+            >
+              {data.lowStockCount} Low stock
+            </button>
+          )}
+          {data.alerts.latestCashVariance && (
+            <button
+              type="button"
+              className="live-alert-pill"
+              onClick={() => onNavigate("Cash Closing")}
+            >
+              Cash variance ({data.alerts.latestCashVariance.closing_date}):{" "}
+              {money(data.alerts.latestCashVariance.variance)}
+            </button>
+          )}
+        </div>
       </div>
 
-      {error && <div className="dashboard-error" role="alert">{error}</div>}
+      {error && (
+        <div className="dashboard-error" role="alert">
+          {error}
+        </div>
+      )}
 
       <div className="stats-grid" aria-busy={loading}>
         {stats.map((stat) => (
           <div className="stat-card" key={stat.title}>
             <div className={`stat-icon ${stat.color}`}>{stat.icon}</div>
             <p>{stat.title}</p>
-            <h2>{loading ? "—" : stat.value}</h2>
-            <small>{stat.note}</small>
+            {loading ? (
+              <div className="skeleton" style={{ margin: "8px 0" }} />
+            ) : (
+              <h2>{stat.value}</h2>
+            )}
+            <PctBadge pct={stat.pct} />
+            {stat.note && (
+              <small style={{ display: "block", marginTop: "6px", fontSize: "11px" }}>
+                {stat.note}
+              </small>
+            )}
           </div>
         ))}
       </div>
 
-      {(data.outOfStockCount > 0 || data.lowStockCount > 0) && (
-        <div
-          style={{
-            marginTop: "20px",
-            marginBottom: "20px",
-            padding: "16px",
-            border: "1px solid #f59e0b",
-            borderRadius: "10px",
-            background: "#fffbeb",
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "10px" }}>
+      <div className="dashboard-two-col">
+        <section className="card">
+          <div className="card-header">
             <div>
-              <strong style={{ color: "#92400e", fontSize: "15px" }}>
-                Stock Alerts — Out of stock: {data.outOfStockCount} · Low stock: {data.lowStockCount}
-              </strong>
-              <p style={{ margin: "4px 0 0", color: "#78350f", fontSize: "13px" }}>
-                {role === "owner"
-                  ? "Stocked products at or below low-stock threshold across active branches."
-                  : "Stocked products at or below low-stock threshold in your branch."}
-              </p>
+              <h2>Sales Trend</h2>
+              <p>Completed sales in Indian Rupees (₹)</p>
             </div>
-            {(role === "owner" || role === "admin") && (
-              <button type="button" onClick={() => onNavigate("Inventory & Stock")}>
-                View Inventory
-              </button>
-            )}
+            <div style={{ display: "flex", gap: "6px" }}>
+              {(["daily", "weekly", "monthly"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  className={chartTab === tab ? "module-primary" : "module-secondary"}
+                  style={{ padding: "5px 10px", fontSize: "12px" }}
+                  onClick={() => setChartTab(tab)}
+                >
+                  {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="skeleton" style={{ height: "160px" }} />
+          ) : chartSeries.length === 0 ? (
+            <div className="empty-state">No sales history for this period yet.</div>
+          ) : (
+            <div className="chart-bars">
+              {chartSeries.map((point) => {
+                const heightPct = Math.max(
+                  4,
+                  Math.round((point.sales / maxChartSales) * 100)
+                );
+                return (
+                  <div
+                    key={point.label}
+                    className="chart-bar-col"
+                    title={`${point.label}: ${money(point.sales)} (${point.bills} bills)`}
+                  >
+                    <div
+                      className="chart-bar-fill"
+                      style={{ height: `${heightPct}%` }}
+                    />
+                    <span className="chart-bar-label">{point.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2>Payment Split</h2>
+              <p>Today&apos;s completed bills</p>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="skeleton" style={{ height: "140px" }} />
+          ) : (
+            <div>
+              {SALE_PAYMENT_METHODS.map((method) => {
+                const amount = Number(data.paymentSplit[method] || 0);
+                const pct = Math.round((amount / totalSplit) * 100);
+                return (
+                  <div className="payment-split-row" key={method}>
+                    <div className="payment-split-meta">
+                      <span>{PAYMENT_METHOD_LABELS[method]}</span>
+                      <strong>{money(amount)}</strong>
+                    </div>
+                    <div className="payment-split-track">
+                      <div
+                        className="payment-split-fill"
+                        style={{ width: `${amount > 0 ? Math.max(4, pct) : 0}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {role === "owner" && data.branchComparison.length > 0 && (
+        <section className="card" style={{ marginBottom: "18px" }}>
+          <div className="card-header">
+            <div>
+              <h2>Branch Comparison (Today)</h2>
+              <p>Live sales and cash collection by branch</p>
+            </div>
           </div>
           <div className="table-scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Product</th>
-                  <th>Code</th>
-                  {role === "owner" && <th>Branch</th>}
-                  <th>Status</th>
-                  <th>In Stock</th>
-                  <th>Low Stock At</th>
+                  <th>Branch</th>
+                  <th>Bills</th>
+                  <th>Sales</th>
+                  <th>Cash Collected</th>
                 </tr>
               </thead>
               <tbody>
-                {data.lowStockItems.map((item) => (
-                  <tr key={`${item.branch_id}-${item.product_id}`}>
-                    <td>{item.product_name}</td>
-                    <td>{item.product_code}</td>
-                    {role === "owner" && <td>{item.branch_name || item.branch_code}</td>}
-                    <td style={{ color: item.quantity <= 0 ? "#b91c1c" : "#92400e", fontWeight: 600 }}>
-                      {item.quantity <= 0 ? "Out of stock" : "Low stock"}
+                {data.branchComparison.map((b) => (
+                  <tr key={b.branch_id}>
+                    <td>
+                      <strong>{b.branch_name}</strong> ({b.branch_code})
                     </td>
-                    <td style={{ color: item.quantity <= 0 ? "#b91c1c" : "#92400e", fontWeight: 700 }}>
-                      {item.quantity}
+                    <td>{b.bills.toLocaleString("en-IN")}</td>
+                    <td>
+                      <strong>{money(b.sales)}</strong>
                     </td>
-                    <td>{item.low_stock_level}</td>
+                    <td>{money(b.cash_collected)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
       )}
 
-      <div className="section-heading">
-        <h2>Recent Transactions</h2>
-        <span>Latest billing activity</span>
-      </div>
+      <div className="dashboard-two-col">
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2>Recent Bills</h2>
+              <p>Latest invoices across your permitted branches</p>
+            </div>
+            <button
+              type="button"
+              className="module-secondary"
+              onClick={() => onNavigate("Sales Reports")}
+            >
+              View All
+            </button>
+          </div>
 
-      <div className="table-card">
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr><th>Bill No.</th><th>Customer</th><th>Product</th><th>Amount</th><th>Status</th></tr>
-            </thead>
-            <tbody>
-              {!loading && data.recentSales.length === 0 ? (
-                <tr><td className="dashboard-empty" colSpan={5}>No transactions found.</td></tr>
-              ) : data.recentSales.map((sale) => {
-                const productNames = [...new Set(
-                  (sale.sale_items || []).map((item) => item.products?.product_name).filter(Boolean),
-                )];
-                const productSummary = productNames.length > 2
-                  ? `${productNames.slice(0, 2).join(", ")} +${productNames.length - 2} more`
-                  : productNames.join(", ") || "—";
-
-                return (
-                  <tr key={sale.id}>
-                    <td>{sale.invoice_number || "—"}</td>
-                    <td>{sale.customer_name || sale.customer_mobile || "Walk-in customer"}</td>
-                    <td>{productSummary}</td>
-                    <td><strong>{money(Number(sale.grand_total) || 0)}</strong></td>
-                    <td><span className={sale.status === "completed" ? "paid" : "cancelled-status"}>
-                      {sale.status === "completed" ? "Completed" : "Cancelled"}
-                    </span></td>
+          {loading ? (
+            <div className="skeleton" style={{ height: "140px" }} />
+          ) : data.recentSales.length === 0 ? (
+            <div className="empty-state">No bills recorded yet.</div>
+          ) : (
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Invoice</th>
+                    <th>Customer</th>
+                    <th>Total</th>
+                    <th>Status</th>
                   </tr>
-                );
-              })}
-              {loading && <tr><td className="dashboard-empty" colSpan={5}>Loading dashboard data…</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                </thead>
+                <tbody>
+                  {data.recentSales.map((sale) => {
+                    const isCancelled = sale.status === "cancelled";
+                    return (
+                      <tr key={sale.id}>
+                        <td>
+                          <strong>{sale.invoice_number || "—"}</strong>
+                        </td>
+                        <td>{sale.customer_name || "Walk-in"}</td>
+                        <td>
+                          <strong>{money(Number(sale.grand_total || 0))}</strong>
+                        </td>
+                        <td>
+                          <span
+                            className={`status-badge ${
+                              isCancelled ? "badge-cancelled" : "badge-completed"
+                            }`}
+                          >
+                            {isCancelled ? "Cancelled" : "Completed"}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
-      <div className="quick-actions">
-        <h2>Quick Actions</h2>
-        <div className="action-grid">
-          <button onClick={() => onNavigate("Billing")}>＋ New Bill</button>
-          <button onClick={() => onNavigate("Products")}>＋ Add Product</button>
-          <button onClick={() => onNavigate("Customers")}>＋ Add Customer</button>
-          <button onClick={() => onNavigate("Purchases")}>＋ New Purchase</button>
-        </div>
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2>Low Stock Alerts</h2>
+              <p>Products at or below threshold</p>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="skeleton" style={{ height: "140px" }} />
+          ) : data.lowStockItems.length === 0 ? (
+            <div className="empty-state">All stocked items are healthy.</div>
+          ) : (
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    {role === "owner" && <th>Branch</th>}
+                    <th>Qty</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.lowStockItems.map((item) => {
+                    const isOut = item.quantity <= 0;
+                    return (
+                      <tr key={`${item.branch_id}-${item.product_id}`}>
+                        <td>
+                          <strong>{item.product_name}</strong>
+                          <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
+                            {item.product_code}
+                          </div>
+                        </td>
+                        {role === "owner" && <td>{item.branch_name || item.branch_code}</td>}
+                        <td>{item.quantity}</td>
+                        <td>
+                          <span
+                            className={`status-badge ${
+                              isOut ? "badge-out-of-stock" : "badge-low-stock"
+                            }`}
+                          >
+                            {isOut ? "Out of stock" : "Low stock"}
+                          </span>
+                        </td>
+                        <td>
+                          {onReorder && (
+                            <button
+                              type="button"
+                              className="module-primary"
+                              style={{ padding: "4px 10px", fontSize: "12px" }}
+                              onClick={() => onReorder(item.product_id, item.branch_id)}
+                            >
+                              Reorder
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </div>
     </>
   );

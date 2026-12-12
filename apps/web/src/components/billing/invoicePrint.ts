@@ -1,5 +1,5 @@
 import { formatPaymentMethod } from "../../constants/paymentMethods";
-import type { CartItem, InvoiceBranch, InvoicePrintSettings, SavedSaleTotals } from "./types";
+import type { CartItem, InvoiceBranch, SavedSaleTotals } from "./types";
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => {
@@ -73,8 +73,12 @@ export function printInvoice({
   const safeAddress = escapeHtml(address || "-");
   const safeCashierName = escapeHtml(cashierName || "-");
 
-  const settings: Required<InvoicePrintSettings> = {
-    paper_size: invoiceBranch?.invoice_settings?.paper_size === "A4" ? "A4" : "A5",
+  const rawPaperSize = invoiceBranch?.invoice_settings?.paper_size;
+  const paperSize: "A5" | "A4" | "80mm" =
+    rawPaperSize === "A4" || rawPaperSize === "80mm" ? rawPaperSize : "A5";
+
+  const settings = {
+    paper_size: paperSize,
     title: invoiceBranch?.invoice_settings?.title || "Retail Invoice",
     subtitle: invoiceBranch?.invoice_settings?.subtitle || "Mobile Accessories Store",
     show_logo: invoiceBranch?.invoice_settings?.show_logo ?? true,
@@ -132,10 +136,75 @@ export function printInvoice({
     )
     .join("");
 
-  const invoice = `<!doctype html>
+  const isThermal = settings.paper_size === "80mm";
+  const pageRule = isThermal ? "size:80mm auto;margin:0" : `size:${settings.paper_size} portrait;margin:6mm`;
+  const screenMaxWidth = isThermal ? "72mm" : settings.paper_size === "A5" ? "138mm" : "198mm";
+
+  const thermalHtml = `<!doctype html>
+      <html><head><meta charset="UTF-8"><title>Receipt ${escapeHtml(savedInvoiceNumber)}</title>
+      <style>
+        @page{${pageRule}}*{box-sizing:border-box}
+        body{margin:0;font-family:"Courier New",monospace,Arial,sans-serif;color:#111;font-size:8.5pt;line-height:1.3}
+        .receipt{width:100%;max-width:72mm;margin:0 auto;padding:2.5mm 2mm;overflow-wrap:anywhere}
+        .center{text-align:center}.shop-logo{width:16mm;height:12mm;object-fit:contain;margin-bottom:3px}
+        h1{font-size:11pt;margin:0 0 2px}p{margin:2px 0;font-size:8pt}
+        .rule{border-top:1px dashed #444;margin:5px 0}
+        .badge{display:inline-block;margin:4px 0;padding:2px 6px;border:1.5px solid #111;font-weight:700;font-size:8pt}
+        .badge-cancel{border-color:#b91c1c;color:#b91c1c}
+        .meta{font-size:8pt}.meta div{display:flex;justify-content:space-between;gap:6px}
+        table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8pt}th,td{padding:3px 1px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+        th:nth-child(1){width:44%}th:nth-child(2),td:nth-child(2){width:12%;text-align:center}
+        th:nth-child(3),td:nth-child(3){width:20%;text-align:right;white-space:nowrap}
+        th:nth-child(4),td:nth-child(4){width:24%;text-align:right;white-space:nowrap}
+        th{border-bottom:1px dashed #444}
+        .totals{font-size:8.5pt}.totals div{display:flex;justify-content:space-between;padding:2px 0}
+        .grand{font-size:10.5pt;font-weight:700;border-top:1px dashed #444;border-bottom:1px dashed #444;padding:4px 0!important;margin-top:3px}
+        .footer{text-align:center;font-size:7.5pt;margin-top:8px;white-space:pre-line;overflow-wrap:anywhere}
+        @media screen{body{background:#eef2f7;padding:10px}.receipt{background:#fff;padding:4mm;box-shadow:0 2px 8px #0002}}
+        @media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+      </style></head><body><main class="receipt">
+        ${isCancelled ? `<div class="center"><span class="badge badge-cancel">CANCELLED</span>${cancellationReason ? `<p>${escapeHtml(cancellationReason)}</p>` : ""}</div>` : ""}
+        <div class="center">${logo}<h1>${safeBranchName}</h1>${settings.subtitle ? `<p>${escapeHtml(settings.subtitle)}</p>` : ""}${branchAddress}${branchPhone}${branchGst}</div>
+        <div class="rule"></div>
+        <div class="center"><strong>${escapeHtml(settings.title)}</strong>${isDuplicateCopy ? `<div><span class="badge">DUPLICATE COPY</span></div>` : ""}${isDuplicateCopy && (reprintedAt || reprintedBy) ? `<p>Reprinted${reprintedAt ? `: ${escapeHtml(new Date(reprintedAt).toLocaleString("en-IN"))}` : ""}${reprintedBy ? ` by ${escapeHtml(reprintedBy)}` : ""}</p>` : ""}</div>
+        <div class="meta">
+          <div><span>Invoice:</span><strong>${escapeHtml(savedInvoiceNumber)}</strong></div>
+          <div><span>Date:</span><span>${escapeHtml(billDate)}</span></div>
+          <div><span>Payment:</span><strong>${escapeHtml(formatPaymentMethod(paymentMethod))}</strong></div>
+          <div><span>Customer:</span><span>${safeCustomerName}</span></div>
+          <div><span>Mobile:</span><span>${safeCustomerMobile}</span></div>
+          <div><span>Billed by:</span><span>${safeCashierName}</span></div>
+        </div>
+        <div class="rule"></div>
+        <table><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amt</th></tr></thead><tbody>
+          ${cart
+            .map(
+              (item) => `<tr><td>${escapeHtml(item.product.name)}${
+                showWarranty && item.warranty
+                  ? `<br><small>SN: ${item.serialNumbers.map(escapeHtml).join(", ")}</small>`
+                  : ""
+              }</td><td>${item.quantity}</td><td>${item.product.price.toFixed(2)}</td><td>${Number(
+                item.lineTotal ?? item.product.price * item.quantity
+              ).toFixed(2)}</td></tr>`
+            )
+            .join("")}
+        </tbody></table>
+        <div class="rule"></div>
+        <div class="totals">
+          <div><span>Subtotal</span><span>₹${printedSubtotal.toFixed(2)}</span></div>
+          <div><span>Discount</span><span>- ₹${printedDiscount.toFixed(2)}</span></div>
+          ${gstEnabled ? `<div><span>${escapeHtml(gstLabel || `GST (${Number(gstRate)}%)`)}</span><span>₹${printedGst.toFixed(2)}</span></div>` : ""}
+          <div class="grand"><span>TOTAL</span><span>₹${printedGrandTotal.toFixed(2)}</span></div>
+        </div>
+        ${settings.footer ? `<div class="footer">${escapeHtml(settings.footer)}</div>` : ""}
+      </main></body></html>`;
+
+  const invoice = isThermal
+    ? thermalHtml
+    : `<!doctype html>
       <html><head><meta charset="UTF-8"><title>Invoice ${escapeHtml(savedInvoiceNumber)}</title>
       <style>
-        @page{size:${settings.paper_size} portrait;margin:6mm}*{box-sizing:border-box}
+        @page{${pageRule}}*{box-sizing:border-box}
         body{margin:0;font-family:Arial,sans-serif;color:#172033;font-size:9pt;line-height:1.35}
         .invoice{width:100%;margin:0 auto}.header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:9px;border-bottom:2px solid #243e70}
         .brand{display:flex;align-items:center;gap:10px;min-width:0;flex:1}.brand-info{min-width:0;overflow-wrap:anywhere}.brand-contact{margin-top:4px;font-size:7.5pt;color:#344054;overflow-wrap:anywhere}.shop-logo{width:25mm;height:18mm;object-fit:contain}
@@ -153,7 +222,7 @@ export function printInvoice({
         .duplicate-badge{display:inline-block;margin-top:4px;padding:2px 7px;border:1.5px solid #243e70;color:#243e70;font-weight:700;font-size:7.5pt;border-radius:3px;letter-spacing:.05em}
         .reprint-meta{margin-top:3px;font-size:7pt;color:#526277}
         .footer{margin:14px 0 0;padding-top:7px;border-top:1px solid #dce3ec;text-align:center;color:#526277;font-size:8pt;white-space:pre-line;overflow-wrap:anywhere}
-        @media screen{body{background:#eef2f7;padding:12px}.invoice{max-width:${settings.paper_size === "A5" ? "138mm" : "198mm"};background:#fff;padding:8mm;box-shadow:0 2px 8px #0002}}
+        @media screen{body{background:#eef2f7;padding:12px}.invoice{max-width:${screenMaxWidth};background:#fff;padding:8mm;box-shadow:0 2px 8px #0002}}
         @media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
       </style></head><body><main class="invoice">
         ${isCancelled ? `<div class="cancelled-banner">CANCELLED INVOICE${cancellationReason ? `<small>Reason: ${escapeHtml(cancellationReason)}</small>` : ""}</div>` : ""}

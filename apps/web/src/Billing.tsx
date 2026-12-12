@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import "./Billing.css";
 import { apiFetch } from "./lib/api";
 import { type SalePaymentMethod } from "./constants/paymentMethods";
 import { printInvoice } from "./components/billing/invoicePrint";
 import { reprintSavedInvoice } from "./components/billing/reprintInvoice";
+import {
+  findProductByScanCode,
+  playScanBeep,
+} from "./components/billing/barcodeScanner";
+import { shareSaleOnWhatsApp } from "./components/billing/whatsappShare";
 import {
   calculateDiscountAmount,
   calculateGrandTotal,
@@ -85,6 +90,16 @@ export default function Billing() {
   const [recentBills, setRecentBills] = useState<RecentBill[]>([]);
   const [recentBillsLoading, setRecentBillsLoading] = useState(false);
   const [reprintingId, setReprintingId] = useState("");
+  const [sharingId, setSharingId] = useState("");
+  const [lastSavedSale, setLastSavedSale] = useState<{
+    id: string;
+    invoice_number: string;
+  } | null>(null);
+  const scanInputRef = useRef<HTMLInputElement | null>(null);
+  const [scanFeedback, setScanFeedback] = useState<{
+    kind: "success" | "error";
+    message: string;
+  } | null>(null);
 
   const [billDate] = useState(() =>
     new Date().toLocaleDateString("en-IN", {
@@ -393,6 +408,79 @@ export default function Billing() {
     setDiscountApplied(false);
   }
 
+  function handleBarcodeScan(rawCode: string) {
+    const product = findProductByScanCode(products, rawCode);
+    const showFeedback = (kind: "success" | "error", message: string) => {
+      setScanFeedback({ kind, message });
+      playScanBeep(kind === "success");
+      window.setTimeout(() => {
+        setScanFeedback((current) =>
+          current?.message === message ? null : current
+        );
+      }, 2600);
+      window.setTimeout(() => {
+        const active = document.activeElement;
+        const hasOpenDialog = Boolean(document.querySelector('[role="dialog"]'));
+        const isEditingOtherControl =
+          active instanceof HTMLElement &&
+          active !== scanInputRef.current &&
+          (["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName) ||
+            active.isContentEditable);
+
+        if (!hasOpenDialog && !isEditingOtherControl) {
+          scanInputRef.current?.focus();
+        }
+      }, 0);
+    };
+
+    if (!product) {
+      showFeedback("error", `No product found for code "${rawCode.trim()}".`);
+      return;
+    }
+
+    const existing = cart.find((item) => item.product.code === product.code);
+    const nextQty = (existing?.quantity || 0) + 1;
+
+    if (product.stock < 1 || nextQty > product.stock) {
+      showFeedback("error", `Insufficient stock for ${product.name} (available: ${product.stock}).`);
+      return;
+    }
+
+    if (existing) {
+      setCart((previous) =>
+        previous.map((item) =>
+          item.product.code === product.code
+            ? {
+                ...item,
+                quantity: item.quantity + 1,
+                serialNumbers: Array.from(
+                  { length: item.quantity + 1 },
+                  (_, index) =>
+                    item.serialNumbers?.[index] ??
+                    (index === 0 ? item.serialNumber : "")
+                ),
+              }
+            : item
+        )
+      );
+    } else {
+      setCart((previous) => [
+        ...previous,
+        {
+          product,
+          quantity: 1,
+          warranty: false,
+          serialNumber: "",
+          serialNumbers: [],
+        },
+      ]);
+    }
+
+    setSearch("");
+    setDiscountApplied(false);
+    showFeedback("success", `Added ${product.name} (${product.code})`);
+  }
+
   function updateCartQuantity(code: string) {
     const item = cart.find((cartItem) => cartItem.product.code === code);
     if (!item) return;
@@ -594,7 +682,7 @@ export default function Billing() {
 
     try {
       const result = await apiFetch<
-        SavedSaleTotals & { invoice_number?: string }
+        SavedSaleTotals & { invoice_number?: string; sale_id?: string }
       >("/api/sales", {
         method: "POST",
         body: JSON.stringify({
@@ -657,6 +745,9 @@ export default function Billing() {
       });
 
       setPaymentMethod("cash");
+      if (result.sale_id) {
+        setLastSavedSale({ id: result.sale_id, invoice_number: savedInvoiceNumber });
+      }
 
       alert(
         `Bill saved successfully.\nInvoice: ${savedInvoiceNumber}\nTotal: \u20B9${Number(result.grand_total ?? finalTotal).toFixed(2)}`
@@ -736,9 +827,49 @@ export default function Billing() {
         </div>
       )}
 
+      {lastSavedSale && (
+        <div
+          style={{
+            marginBottom: "14px",
+            padding: "10px 14px",
+            background: "#dcfce7",
+            border: "1px solid #86efac",
+            borderRadius: "8px",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "10px",
+            flexWrap: "wrap",
+          }}
+        >
+          <span>
+            Last saved bill: <strong>{lastSavedSale.invoice_number}</strong>
+          </span>
+          <button
+            type="button"
+            className="add-button"
+            disabled={sharingId === lastSavedSale.id}
+            onClick={async () => {
+              try {
+                setSharingId(lastSavedSale.id);
+                await shareSaleOnWhatsApp(lastSavedSale.id);
+              } catch (err) {
+                alert(err instanceof Error ? err.message : "Unable to share bill.");
+              } finally {
+                setSharingId("");
+              }
+            }}
+          >
+            {sharingId === lastSavedSale.id ? "Preparing..." : "Share on WhatsApp"}
+          </button>
+        </div>
+      )}
+
       <div className="billing-layout">
         <ProductSelectorPanel
           search={search}
+          scanInputRef={scanInputRef}
+          scanFeedback={scanFeedback}
           brand={brand}
           model={model}
           category={category}
@@ -755,6 +886,7 @@ export default function Billing() {
           branchStockLoadError={branchStockLoadError}
           selectedBranch={selectedBranch}
           onSearchChange={setSearch}
+          onScanSubmit={handleBarcodeScan}
           onBrandChange={setBrand}
           onModelChange={setModel}
           onCategoryChange={setCategory}
@@ -875,23 +1007,42 @@ export default function Billing() {
                     <td style={{ padding: "8px 10px" }}>&#8377;{Number(bill.grand_total || 0).toFixed(2)}</td>
                     <td style={{ padding: "8px 10px" }}>{bill.status}</td>
                     <td style={{ padding: "8px 10px" }}>
-                      <button
-                        type="button"
-                        className="add-button"
-                        disabled={reprintingId === bill.id}
-                        onClick={async () => {
-                          try {
-                            setReprintingId(bill.id);
-                            await reprintSavedInvoice(bill.id);
-                          } catch (err) {
-                            alert(err instanceof Error ? err.message : "Unable to reprint invoice.");
-                          } finally {
-                            setReprintingId("");
-                          }
-                        }}
-                      >
-                        {reprintingId === bill.id ? "Loading..." : "Re-print"}
-                      </button>
+                      <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="add-button"
+                          disabled={reprintingId === bill.id}
+                          onClick={async () => {
+                            try {
+                              setReprintingId(bill.id);
+                              await reprintSavedInvoice(bill.id);
+                            } catch (err) {
+                              alert(err instanceof Error ? err.message : "Unable to reprint invoice.");
+                            } finally {
+                              setReprintingId("");
+                            }
+                          }}
+                        >
+                          {reprintingId === bill.id ? "Loading..." : "Re-print"}
+                        </button>
+                        <button
+                          type="button"
+                          className="add-button"
+                          disabled={sharingId === bill.id}
+                          onClick={async () => {
+                            try {
+                              setSharingId(bill.id);
+                              await shareSaleOnWhatsApp(bill.id);
+                            } catch (err) {
+                              alert(err instanceof Error ? err.message : "Unable to share bill.");
+                            } finally {
+                              setSharingId("");
+                            }
+                          }}
+                        >
+                          {sharingId === bill.id ? "Sharing..." : "WhatsApp"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

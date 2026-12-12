@@ -24,6 +24,9 @@ const billingRoutes = require("./routes/billing");
 const profileRoutes = require("./routes/profile");
 const cashClosingRoutes = require("./routes/cashClosings");
 const auditLogRoutes = require("./routes/auditLogs");
+const brandingRoutes = require("./routes/branding");
+const searchRoutes = require("./routes/search");
+const publicBillRoutes = require("./routes/publicBills");
 
 const app = express();
 if (process.env.NODE_ENV === "production") {
@@ -80,6 +83,9 @@ app.use("/api/billing", billingRoutes);
 app.use("/api/auth/profile", profileRoutes);
 app.use("/api/cash-closings", cashClosingRoutes);
 app.use("/api/audit-logs", auditLogRoutes);
+app.use("/api/branding", brandingRoutes);
+app.use("/api/search", searchRoutes);
+app.use("/api/public", publicBillRoutes);
 
 if (SERVE_WEB) {
   app.use(express.static(WEB_DIST, { index: false }));

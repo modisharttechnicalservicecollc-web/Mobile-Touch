@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { supabase } from "./lib/supabase";
 import { apiFetch } from "./lib/api";
+import { printInvoice } from "./components/billing/invoicePrint";
 import "./Modules.css";
 
 type Branch = {
@@ -17,13 +18,14 @@ type Branch = {
 };
 type SocialMedia = { whatsapp: string; instagram: string; facebook: string };
 type InvoiceSettings = {
-  paper_size: "A5" | "A4";
+  paper_size: "A5" | "A4" | "80mm";
   title: string;
   subtitle: string;
   show_logo: boolean;
   show_gst_number: boolean;
   show_warranty_serial: boolean;
   footer: string;
+  theme_color: string;
 };
 type BranchForm = {
   branch_name: string;
@@ -49,6 +51,7 @@ const DEFAULT_INVOICE_SETTINGS: InvoiceSettings = {
   show_gst_number: true,
   show_warranty_serial: true,
   footer: "Thank you for shopping with us!",
+  theme_color: "#243e70",
 };
 
 function formFromBranch(branch: Branch): BranchForm {
@@ -67,7 +70,11 @@ function formFromBranch(branch: Branch): BranchForm {
   };
 }
 
-export default function Settings() {
+export default function Settings({
+  onBrandingUpdated,
+}: {
+  onBrandingUpdated?: () => void;
+}) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranch, setSelectedBranch] = useState("");
@@ -194,9 +201,78 @@ export default function Settings() {
       });
       setMessage("Branch details updated successfully.");
       await loadSettings();
+      onBrandingUpdated?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update branch details.");
     } finally { setSavingBranch(false); }
+  }
+
+  function printTestReceipt() {
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      setError("Please allow pop-ups to preview the test receipt.");
+      return;
+    }
+
+    const currentBranch = branches.find((b) => b.id === selectedBranch);
+    printInvoice({
+      printWindow,
+      savedInvoiceNumber: "MT-TEST-0001",
+      invoiceBranch: {
+        branch_code: currentBranch?.branch_code || "BR1",
+        branch_name: branchForm.branch_name || currentBranch?.branch_name || "Mobile Touch",
+        address: branchForm.address || null,
+        phone: branchForm.phone || null,
+        gst_number: branchForm.gst_number || null,
+        logo_url: branchForm.logo_url || null,
+        social_media: branchForm.social_media,
+        invoice_settings: branchForm.invoice_settings,
+      },
+      customerName: "Sample Customer",
+      customerMobile: "9876543210",
+      address: "Sample Street, City",
+      cashierName: profile?.full_name || "Cashier",
+      billDate: new Date().toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      }),
+      paymentMethod: "upi",
+      cart: [
+        {
+          product: {
+            id: "test-1",
+            code: "CASE-001",
+            barcode: "8901234567890",
+            name: "MagSafe Silicone Case",
+            brand: "Apple",
+            model: "iPhone 15",
+            category: "Cases",
+            price: 1000,
+            stock: 10,
+          },
+          quantity: 1,
+          warranty: true,
+          serialNumber: "SN-TEST-001",
+          serialNumbers: ["SN-TEST-001"],
+          lineTotal: 1000,
+        },
+      ],
+      gstEnabled: true,
+      gstRate: "18",
+      fallbackTotals: {
+        subtotal: 1000,
+        discountAmount: 0,
+        gstAmount: 180,
+        finalTotal: 1180,
+      },
+      serverTotals: {
+        subtotal: 1000,
+        discount_amount: 0,
+        gst_amount: 180,
+        grand_total: 1180,
+      },
+    });
   }
 
   async function resetBusinessData() {
@@ -290,9 +366,28 @@ export default function Settings() {
                 </div>
                 <small>PNG, JPG or WebP; maximum 750 KB.</small>
               </div>
-              <label>Paper size<select value={branchForm.invoice_settings.paper_size} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, paper_size: event.target.value as "A5" | "A4" } })}><option value="A5">A5 portrait</option><option value="A4">A4 portrait</option></select></label>
+              <label>Paper size<select value={branchForm.invoice_settings.paper_size} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, paper_size: event.target.value as "A5" | "A4" | "80mm" } })}><option value="A5">A5 portrait</option><option value="A4">A4 portrait</option><option value="80mm">80mm thermal</option></select></label>
               <label>Invoice heading<input maxLength={50} required value={branchForm.invoice_settings.title} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, title: event.target.value } })} /></label>
               <label>Shop subtitle<input maxLength={100} value={branchForm.invoice_settings.subtitle} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, subtitle: event.target.value } })} /></label>
+              {profile.role === "owner" && (
+                <label>
+                  Brand theme colour
+                  <input
+                    type="color"
+                    value={branchForm.invoice_settings.theme_color || "#243e70"}
+                    onChange={(event) =>
+                      setBranchForm({
+                        ...branchForm,
+                        invoice_settings: {
+                          ...branchForm.invoice_settings,
+                          theme_color: event.target.value,
+                        },
+                      })
+                    }
+                    style={{ height: "40px", padding: "3px" }}
+                  />
+                </label>
+              )}
               <label>WhatsApp<input maxLength={100} value={branchForm.social_media.whatsapp} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, whatsapp: event.target.value } })} placeholder="Phone number or WhatsApp link" /></label>
               <label>Instagram<input maxLength={100} value={branchForm.social_media.instagram} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, instagram: event.target.value } })} placeholder="Instagram profile or handle" /></label>
               <label>Facebook<input maxLength={100} value={branchForm.social_media.facebook} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, facebook: event.target.value } })} placeholder="Facebook page or profile" /></label>
@@ -302,7 +397,19 @@ export default function Settings() {
               <label className="invoice-setting-toggle"><input type="checkbox" checked={branchForm.invoice_settings.show_warranty_serial} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, show_warranty_serial: event.target.checked } })} />Show warranty and serial details</label>
             </div>
           </fieldset>
-          <div className="module-wide module-actions"><button className="module-primary" disabled={savingBranch || !selectedBranch}>{savingBranch ? "Saving…" : "Save Branch & Invoice Settings"}</button></div>
+          <div className="module-wide module-actions">
+            <button className="module-primary" disabled={savingBranch || !selectedBranch}>
+              {savingBranch ? "Saving…" : "Save Branch & Invoice Settings"}
+            </button>
+            <button
+              type="button"
+              className="module-secondary"
+              disabled={!selectedBranch}
+              onClick={printTestReceipt}
+            >
+              Print test receipt
+            </button>
+          </div>
         </form>
       </section>
     </div>

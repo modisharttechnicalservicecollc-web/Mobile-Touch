@@ -2,11 +2,35 @@
 import { useState, type FormEvent } from "react";
 import { supabase } from "./lib/supabase";
 import { apiFetch } from "./lib/api";
+import { DEFAULT_BRANDING, type BrandingInfo } from "./lib/branding";
+import { BrandLogo } from "./components/ui/BrandLogo";
 import "./Auth.css";
 
-export default function Auth() {
+function friendlyAuthError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : "";
+  if (/invalid login credentials/i.test(raw)) {
+    return "Incorrect email/mobile or password. Please check and try again.";
+  }
+  if (/email not confirmed/i.test(raw)) {
+    return "This account email is not confirmed yet. Contact the owner.";
+  }
+  if (/too many|rate limit/i.test(raw)) {
+    return "Too many login attempts. Please wait a few minutes and try again.";
+  }
+  if (/failed to fetch|network/i.test(raw)) {
+    return "Cannot reach the server right now. Please check your internet connection.";
+  }
+  return raw || "Unable to sign in. Please try again.";
+}
+
+export default function Auth({
+  branding = DEFAULT_BRANDING,
+}: {
+  branding?: BrandingInfo;
+}) {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -69,11 +93,7 @@ export default function Auth() {
         }
       }
     } catch (loginError) {
-      setError(
-        loginError instanceof Error
-          ? loginError.message
-          : "Unable to sign in. Please try again."
-      );
+      setError(friendlyAuthError(loginError));
     } finally {
       setLoading(false);
     }
@@ -83,8 +103,10 @@ export default function Auth() {
     <div className="auth-page">
       <div className="auth-card">
         <div className="auth-brand">
-          <div className="auth-brand-icon">M</div>
-          <h1>MOBILE TOUCH</h1>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: "14px" }}>
+            <BrandLogo logoUrl={branding.logo_url} shopName={branding.shop_name} size={58} />
+          </div>
+          <h1>{branding.shop_name}</h1>
           <p>Shop Management System</p>
         </div>
 
@@ -116,17 +138,27 @@ export default function Auth() {
           <div className="auth-field">
             <label htmlFor="login-password">Password</label>
 
-            <input
-              id="login-password"
-              type="password"
-              placeholder="Enter your password"
-              value={password}
-              onChange={(event) =>
-                setPassword(event.target.value)
-              }
-              autoComplete="current-password"
-              required
-            />
+            <div className="auth-password-wrap">
+              <input
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                placeholder="Enter your password"
+                value={password}
+                onChange={(event) =>
+                  setPassword(event.target.value)
+                }
+                autoComplete="current-password"
+                required
+              />
+              <button
+                type="button"
+                className="auth-toggle-pw"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
           </div>
 
           {error && (

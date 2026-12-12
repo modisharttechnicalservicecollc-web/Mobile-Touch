@@ -13,11 +13,12 @@ const DEFAULT_INVOICE_SETTINGS = {
   show_gst_number: true,
   show_warranty_serial: true,
   footer: "Thank you for shopping with us!",
+  theme_color: "#243e70",
 };
 
-function normalizeInvoiceSettings(input, current) {
+function normalizeInvoiceSettings(input, current, allowThemeChange = true) {
   const value = { ...DEFAULT_INVOICE_SETTINGS, ...(current || {}), ...(input || {}) };
-  if (!["A5", "A4"].includes(value.paper_size)) throw new Error("Invoice paper size must be A5 or A4");
+  if (!["A5", "A4", "80mm"].includes(value.paper_size)) throw new Error("Invoice paper size must be A5, A4, or 80mm");
   for (const key of ["show_logo", "show_gst_number", "show_warranty_serial"]) {
     if (typeof value[key] !== "boolean") throw new Error(`Invoice option ${key} must be enabled or disabled`);
   }
@@ -30,6 +31,13 @@ function normalizeInvoiceSettings(input, current) {
   if (typeof value.footer !== "string" || value.footer.length > 300) {
     throw new Error("Invoice footer cannot exceed 300 characters");
   }
+  const rawColor = allowThemeChange
+    ? value.theme_color
+    : current?.theme_color || DEFAULT_INVOICE_SETTINGS.theme_color;
+  const themeColor = typeof rawColor === "string" ? rawColor.trim() : DEFAULT_INVOICE_SETTINGS.theme_color;
+  if (!/^#[0-9a-fA-F]{6}$/.test(themeColor)) {
+    throw new Error("Brand theme colour must be a 6-digit hex code (e.g. #243e70)");
+  }
   return {
     paper_size: value.paper_size,
     title: value.title.trim(),
@@ -38,6 +46,7 @@ function normalizeInvoiceSettings(input, current) {
     show_gst_number: value.show_gst_number,
     show_warranty_serial: value.show_warranty_serial,
     footer: value.footer.trim(),
+    theme_color: themeColor,
   };
 }
 
@@ -230,7 +239,11 @@ router.patch(
 
       let invoiceSettings;
       try {
-        invoiceSettings = normalizeInvoiceSettings(req.validatedBody.invoice_settings, previous.invoice_settings);
+        invoiceSettings = normalizeInvoiceSettings(
+          req.validatedBody.invoice_settings,
+          previous.invoice_settings,
+          req.profile.role === "owner"
+        );
       } catch (settingsError) {
         return sendError(res, { status: 400, message: settingsError.message });
       }

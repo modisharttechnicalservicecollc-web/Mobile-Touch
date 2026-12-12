@@ -26,7 +26,7 @@ export type Branch = {
 };
 
 export type InvoicePrintSettings = {
-  paper_size?: "A5" | "A4";
+  paper_size?: "A5" | "A4" | "80mm";
   title?: string;
   subtitle?: string;
   show_logo?: boolean;

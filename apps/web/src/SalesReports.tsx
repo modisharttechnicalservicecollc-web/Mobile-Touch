@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "./lib/api";
 import { formatPaymentMethod } from "./constants/paymentMethods";
 import { reprintSavedInvoice } from "./components/billing/reprintInvoice";
+import { shareSaleOnWhatsApp } from "./components/billing/whatsappShare";
+import { useFeedback } from "./components/ui/feedbackContext";
 
 type Sale = {
   id: string;
@@ -32,6 +34,7 @@ const money = (value: number) =>
 
 export default function SalesReports({ role = "" }: { role?: string }) {
   const canCancelBills = role === "owner" || role === "admin";
+  const { toast, confirm } = useFeedback();
   const [sales, setSales] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -39,6 +42,40 @@ export default function SalesReports({ role = "" }: { role?: string }) {
   const [filter, setFilter] = useState("all");
   const [cancellingId, setCancellingId] = useState("");
   const [printingId, setPrintingId] = useState("");
+  const [sharingId, setSharingId] = useState("");
+  const [revokingId, setRevokingId] = useState("");
+
+  async function shareBill(sale: Sale) {
+    try {
+      setSharingId(sale.id);
+      await shareSaleOnWhatsApp(sale.id);
+      toast.success(`WhatsApp share link created for ${sale.invoice_number}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Unable to share bill.");
+    } finally {
+      setSharingId("");
+    }
+  }
+
+  async function revokeShareLinks(sale: Sale) {
+    const ok = await confirm({
+      title: "Revoke share links?",
+      message: `All existing WhatsApp bill links for ${sale.invoice_number} will stop working immediately.`,
+      confirmLabel: "Revoke Links",
+      danger: true,
+    });
+    if (!ok) return;
+
+    try {
+      setRevokingId(sale.id);
+      await apiFetch(`/api/sales/${sale.id}/revoke-share`, { method: "POST" });
+      toast.success(`Share links revoked for ${sale.invoice_number}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Unable to revoke share links.");
+    } finally {
+      setRevokingId("");
+    }
+  }
 
   const loadSales = useCallback(async () => {
     await Promise.resolve();
@@ -507,6 +544,44 @@ export default function SalesReports({ role = "" }: { role?: string }) {
                           >
                             {printingId === sale.id ? "Loading..." : "Re-print"}
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => void shareBill(sale)}
+                            disabled={sharingId === sale.id}
+                            style={{
+                              background: "#15803d",
+                              color: "#ffffff",
+                              border: "none",
+                              borderRadius: "6px",
+                              padding: "8px 11px",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              cursor: sharingId === sale.id ? "not-allowed" : "pointer",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {sharingId === sale.id ? "Sharing..." : "WhatsApp"}
+                          </button>
+                          {canCancelBills && (
+                            <button
+                              type="button"
+                              onClick={() => void revokeShareLinks(sale)}
+                              disabled={revokingId === sale.id}
+                              style={{
+                                background: "#475569",
+                                color: "#ffffff",
+                                border: "none",
+                                borderRadius: "6px",
+                                padding: "8px 11px",
+                                fontSize: "12px",
+                                fontWeight: 600,
+                                cursor: revokingId === sale.id ? "not-allowed" : "pointer",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {revokingId === sale.id ? "Revoking..." : "Revoke Links"}
+                            </button>
+                          )}
                           {canCancelBills && sale.status?.toLowerCase() === "completed" && (
                             <button
                               type="button"

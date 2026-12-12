@@ -4,25 +4,32 @@ const supabaseAdmin = require("../supabase");
 const { getNativePool } = require("../nativeSessions");
 const { authenticate } = require("../middleware/authMiddleware");
 const { sendSuccess, sendError } = require("../utils/apiResponse");
-const { getBusinessDayBounds } = require("../utils/businessTime");
+const { getBusinessDayBounds, getBusinessTimeZone } = require("../utils/businessTime");
+const {
+  round2,
+  calcPctChange,
+  shiftDate,
+  computePaymentSplit,
+  computeGrossProfit,
+  buildSalesChartSeries,
+} = require("../utils/dashboardMetrics");
 
 function isTimestamp(value) {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
 }
 
-async function loadTodaySales(from, to, branchId) {
+async function fetchPagedSales(fromIso, toIso, branchId, selectColumns) {
   const pageSize = 1000;
   let offset = 0;
-  let total = 0;
-  let count = 0;
+  const rows = [];
 
   while (true) {
     let query = supabaseAdmin
       .from("sales")
-      .select("grand_total")
+      .select(selectColumns)
       .eq("status", "completed")
-      .gte("invoice_date", from)
-      .lt("invoice_date", to)
+      .gte("invoice_date", fromIso)
+      .lt("invoice_date", toIso)
       .order("invoice_date", { ascending: true })
       .range(offset, offset + pageSize - 1);
 
@@ -31,14 +38,13 @@ async function loadTodaySales(from, to, branchId) {
     const { data, error } = await query;
     if (error) throw error;
 
-    const rows = data || [];
-    total += rows.reduce((sum, sale) => sum + Number(sale.grand_total || 0), 0);
-    count += rows.length;
-    if (rows.length < pageSize) break;
+    const batch = data || [];
+    rows.push(...batch);
+    if (batch.length < pageSize) break;
     offset += pageSize;
   }
 
-  return { total, count };
+  return rows;
 }
 
 async function loadNativeDashboard(profile, from, to) {
@@ -60,7 +66,7 @@ async function loadNativeDashboard(profile, from, to) {
     ),
     db.query(
       `SELECT s.id, s.invoice_number, s.customer_name, s.customer_mobile,
-              s.grand_total, s.status, s.invoice_date,
+              s.grand_total, s.status, s.invoice_date, s.payment_method,
               COALESCE(
                 json_agg(json_build_object(
                   'quantity', si.quantity,
@@ -81,13 +87,28 @@ async function loadNativeDashboard(profile, from, to) {
     db.query("SELECT COUNT(*)::int AS count FROM customers WHERE is_active = true"),
   ]);
 
+  const todaySales = Number(todayResult.rows[0]?.total || 0);
+  const todayBills = Number(todayResult.rows[0]?.count || 0);
+
   return {
     success: true,
-    todaySales: Number(todayResult.rows[0]?.total || 0),
-    todayBills: Number(todayResult.rows[0]?.count || 0),
+    todaySales,
+    todayBills,
+    todayCashCollected: 0,
+    todayGrossProfit: profile.role === "owner" ? 0 : null,
+    excludedProfitItemCount: 0,
+    yesterdayComparison: { salesPct: 0, billsPct: 0, cashPct: 0, profitPct: profile.role === "owner" ? 0 : null },
+    paymentSplit: { cash: 0, upi: 0, card: 0, other: 0 },
+    salesChart: { daily: [], weekly: [], monthly: [] },
+    branchComparison: [],
+    branches: [],
+    alerts: { unclosedDaysCount: 0, unclosedDays: [], latestCashVariance: null },
     products: Number(productsResult.rows[0]?.count || 0),
     customers: Number(customersResult.rows[0]?.count || 0),
     recentSales: recentResult.rows,
+    outOfStockCount: 0,
+    lowStockCount: 0,
+    lowStockItems: [],
   };
 }
 
@@ -112,15 +133,53 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
       return sendError(res, { status: 403, message: "No branch is assigned to this account." });
     }
 
-    const branchFilter = profile.role === "owner" ? null : profile.branch_id;
-    const [today, recentResult, productsResult, customersResult, lowStockResult] = await Promise.all([
-      loadTodaySales(from, to, branchFilter),
+    const requestedBranchId =
+      profile.role === "owner" && typeof req.query.branch_id === "string" && req.query.branch_id.trim()
+        ? req.query.branch_id.trim()
+        : null;
+    const branchFilter = profile.role === "owner" ? requestedBranchId : profile.branch_id;
+
+    const todayDate = defaultBounds.date;
+    const yesterdayDate = shiftDate(todayDate, -1);
+    const yesterdayBounds = getBusinessDayBounds(yesterdayDate);
+    const sixMonthsStart = getBusinessDayBounds(`${shiftDate(todayDate, -185)}`).fromIso;
+
+    const [
+      todaySalesRows,
+      yesterdaySalesRows,
+      chartSalesRows,
+      recentResult,
+      productsResult,
+      customersResult,
+      lowStockResult,
+      purchaseCostResult,
+      branchesResult,
+      latestClosingResult,
+    ] = await Promise.all([
+      fetchPagedSales(
+        from,
+        to,
+        branchFilter,
+        "id, branch_id, grand_total, payment_method, status, invoice_date, sale_items(product_id, quantity, selling_price, line_total)"
+      ),
+      fetchPagedSales(
+        yesterdayBounds.fromIso,
+        yesterdayBounds.toIso,
+        branchFilter,
+        "id, branch_id, grand_total, payment_method, status, sale_items(product_id, quantity, selling_price, line_total)"
+      ),
+      fetchPagedSales(
+        sixMonthsStart,
+        to,
+        branchFilter,
+        "id, branch_id, grand_total, status, invoice_date"
+      ),
       (() => {
         let query = supabaseAdmin
           .from("sales")
-          .select("id, invoice_number, customer_name, customer_mobile, grand_total, status, invoice_date, sale_items(quantity, products(product_name))")
+          .select("id, branch_id, invoice_number, customer_name, customer_mobile, payment_method, grand_total, status, invoice_date, sale_items(quantity, products(product_name))")
           .order("invoice_date", { ascending: false })
-          .limit(5);
+          .limit(8);
         if (branchFilter) query = query.eq("branch_id", branchFilter);
         return query;
       })(),
@@ -134,10 +193,80 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
         if (branchFilter) query = query.eq("branch_id", branchFilter);
         return query;
       })(),
+      supabaseAdmin
+        .from("purchase_items")
+        .select("product_id, purchase_price, created_at, purchases(branch_id)")
+        .order("created_at", { ascending: false })
+        .limit(1000),
+      supabaseAdmin
+        .from("branches")
+        .select("id, branch_code, branch_name")
+        .eq("is_active", true)
+        .order("branch_code"),
+      (() => {
+        let query = supabaseAdmin
+          .from("cash_closings")
+          .select("branch_id, closing_date, variance")
+          .order("closing_date", { ascending: false })
+          .limit(5);
+        if (branchFilter) query = query.eq("branch_id", branchFilter);
+        return query;
+      })(),
     ]);
 
-    const failed = [recentResult.error, productsResult.error, customersResult.error, lowStockResult.error].find(Boolean);
+    const failed = [
+      recentResult.error,
+      productsResult.error,
+      customersResult.error,
+      lowStockResult.error,
+    ].find(Boolean);
     if (failed) throw failed;
+
+    const costByProductBranch = new Map();
+    for (const row of purchaseCostResult.data || []) {
+      if (!row.product_id || row.purchase_price === null || row.purchase_price === undefined) {
+        continue;
+      }
+      const pBranch = row.purchases?.branch_id || "";
+      const branchKey = `${pBranch}:${row.product_id}`;
+      if (pBranch && !costByProductBranch.has(branchKey)) {
+        costByProductBranch.set(branchKey, Number(row.purchase_price));
+      }
+      const fallbackKey = `*:${row.product_id}`;
+      if (!costByProductBranch.has(fallbackKey)) {
+        costByProductBranch.set(fallbackKey, Number(row.purchase_price));
+      }
+    }
+
+    const isOwner = profile.role === "owner";
+    const todaySales = round2(
+      todaySalesRows.reduce((sum, row) => sum + Number(row.grand_total || 0), 0)
+    );
+    const todayBills = todaySalesRows.length;
+    const paymentSplit = computePaymentSplit(todaySalesRows);
+    const todayCashCollected = round2(paymentSplit.cash || 0);
+    const todayProfitInfo = isOwner
+      ? computeGrossProfit(todaySalesRows, costByProductBranch)
+      : { profit: null, excludedItemCount: 0 };
+
+    const yesterdaySales = round2(
+      yesterdaySalesRows.reduce((sum, row) => sum + Number(row.grand_total || 0), 0)
+    );
+    const yesterdayBills = yesterdaySalesRows.length;
+    const yesterdayPaymentSplit = computePaymentSplit(yesterdaySalesRows);
+    const yesterdayCashCollected = round2(yesterdayPaymentSplit.cash || 0);
+    const yesterdayProfitInfo = isOwner
+      ? computeGrossProfit(yesterdaySalesRows, costByProductBranch)
+      : { profit: null, excludedItemCount: 0 };
+
+    const yesterdayComparison = {
+      salesPct: calcPctChange(todaySales, yesterdaySales),
+      billsPct: calcPctChange(todayBills, yesterdayBills),
+      cashPct: calcPctChange(todayCashCollected, yesterdayCashCollected),
+      profitPct: isOwner
+        ? calcPctChange(todayProfitInfo.profit, yesterdayProfitInfo.profit)
+        : null,
+    };
 
     const allLowStock = (lowStockResult.data || [])
       .filter((row) =>
@@ -159,11 +288,59 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
     const outOfStockItems = allLowStock.filter((item) => item.quantity <= 0);
     const lowStockOnlyItems = allLowStock.filter((item) => item.quantity > 0);
 
+    const activeBranches = branchesResult.data || [];
+    let branchComparison = [];
+    if (profile.role === "owner" && activeBranches.length > 0) {
+      const allBranchTodayRows = branchFilter
+        ? await fetchPagedSales(from, to, null, "id, branch_id, grand_total, payment_method, status")
+        : todaySalesRows;
+
+      branchComparison = activeBranches.map((branch) => {
+        const rows = allBranchTodayRows.filter((r) => r.branch_id === branch.id);
+        const sales = round2(rows.reduce((sum, r) => sum + Number(r.grand_total || 0), 0));
+        const cashCollected = round2(
+          rows
+            .filter((r) => String(r.payment_method || "cash").toLowerCase() === "cash")
+            .reduce((sum, r) => sum + Number(r.grand_total || 0), 0)
+        );
+        return {
+          branch_id: branch.id,
+          branch_code: branch.branch_code,
+          branch_name: branch.branch_name,
+          sales,
+          bills: rows.length,
+          cash_collected: cashCollected,
+        };
+      });
+    }
+
+    const latestNonZeroVariance = (latestClosingResult.data || []).find(
+      (row) => Math.abs(Number(row.variance || 0)) > 0.009
+    );
+
+    const salesChart = buildSalesChartSeries(chartSalesRows, todayDate, getBusinessTimeZone());
+
     return sendSuccess(res, {
       message: "Dashboard loaded.",
       data: {
-        todaySales: today.total,
-        todayBills: today.count,
+        todaySales,
+        todayBills,
+        todayCashCollected,
+        todayGrossProfit: todayProfitInfo.profit,
+        excludedProfitItemCount: todayProfitInfo.excludedItemCount,
+        yesterdayComparison,
+        paymentSplit,
+        salesChart,
+        branchComparison,
+        branches: profile.role === "owner" ? activeBranches : [],
+        alerts: {
+          latestCashVariance: latestNonZeroVariance
+            ? {
+                closing_date: latestNonZeroVariance.closing_date,
+                variance: Number(latestNonZeroVariance.variance),
+              }
+            : null,
+        },
         products: productsResult.count || 0,
         customers: customersResult.count || 0,
         recentSales: recentResult.data || [],

@@ -1,7 +1,10 @@
+import type { RefObject } from "react";
 import type { Branch, BranchStock, Product } from "./types";
 
 type ProductSelectorPanelProps = {
   search: string;
+  scanInputRef?: RefObject<HTMLInputElement | null>;
+  scanFeedback?: { kind: "success" | "error"; message: string } | null;
   brand: string;
   model: string;
   category: string;
@@ -18,6 +21,7 @@ type ProductSelectorPanelProps = {
   branchStockLoadError: string;
   selectedBranch: string;
   onSearchChange: (value: string) => void;
+  onScanSubmit?: (code: string) => void;
   onBrandChange: (value: string) => void;
   onModelChange: (value: string) => void;
   onCategoryChange: (value: string) => void;
@@ -28,6 +32,8 @@ type ProductSelectorPanelProps = {
 
 export function ProductSelectorPanel({
   search,
+  scanInputRef,
+  scanFeedback,
   brand,
   model,
   category,
@@ -44,6 +50,7 @@ export function ProductSelectorPanel({
   branchStockLoadError,
   selectedBranch,
   onSearchChange,
+  onScanSubmit,
   onBrandChange,
   onModelChange,
   onCategoryChange,
@@ -55,12 +62,48 @@ export function ProductSelectorPanel({
     <section className="product-panel">
       <h2>Select Products</h2>
 
-      <label>Product Code / Name / Barcode</label>
+      <label htmlFor="billing-barcode-search">Product Code / Name / Barcode</label>
       <input
+        id="billing-barcode-search"
+        ref={scanInputRef}
+        autoFocus
         value={search}
         onChange={(e) => onSearchChange(e.target.value)}
-        placeholder="Search code, product name or scan barcode..."
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && onScanSubmit && search.trim()) {
+            e.preventDefault();
+            onScanSubmit(search);
+          }
+        }}
+        placeholder="Scan barcode + Enter, or search code/name..."
+        style={
+          scanFeedback
+            ? {
+                borderColor: scanFeedback.kind === "success" ? "#16a34a" : "#dc2626",
+                boxShadow:
+                  scanFeedback.kind === "success"
+                    ? "0 0 0 3px rgba(22, 163, 74, 0.25)"
+                    : "0 0 0 3px rgba(220, 38, 38, 0.25)",
+              }
+            : undefined
+        }
       />
+      {scanFeedback && (
+        <div
+          role="status"
+          style={{
+            marginTop: "6px",
+            padding: "6px 10px",
+            borderRadius: "6px",
+            fontSize: "12px",
+            fontWeight: 600,
+            background: scanFeedback.kind === "success" ? "#dcfce7" : "#fee2e2",
+            color: scanFeedback.kind === "success" ? "#166534" : "#991b1b",
+          }}
+        >
+          {scanFeedback.message}
+        </div>
+      )}
 
       <div className="selection-divider">OR SELECT PRODUCT</div>
 

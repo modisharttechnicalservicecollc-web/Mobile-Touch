@@ -34,7 +34,13 @@ function createPurchaseNumber() {
   return `PUR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 }
 
-export default function Purchases() {
+export default function Purchases({
+  prefillReorder,
+  onConsumePrefill,
+}: {
+  prefillReorder?: { productId: string; branchId: string } | null;
+  onConsumePrefill?: () => void;
+}) {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -100,26 +106,44 @@ export default function Purchases() {
           apiFetch<{ suppliers?: (Supplier & { is_active?: boolean })[] }>("/api/suppliers"),
         ]);
 
-        setProducts(
-          (productResult.products || [])
-            .filter((product) => product.is_active !== false)
-            .map((product) => ({
-              ...product,
-              selling_price: Number(product.selling_price),
-              stock: Number(product.stock || 0),
-            }))
-        );
-        setBranches(productResult.branches || []);
+        const targetBranch =
+          productResult.role === "owner" && prefillReorder?.branchId
+            ? prefillReorder.branchId
+            : productResult.branch_id;
+
+        const catalogForBranch =
+          targetBranch && targetBranch !== productResult.branch_id
+            ? await apiFetch<ProductCatalogResponse>(
+                `/api/products?branch_id=${encodeURIComponent(targetBranch)}`
+              )
+            : productResult;
+
+        const loadedProducts = (catalogForBranch.products || [])
+          .filter((product) => product.is_active !== false)
+          .map((product) => ({
+            ...product,
+            selling_price: Number(product.selling_price),
+            stock: Number(product.stock || 0),
+          }));
+
+        setProducts(loadedProducts);
+        setBranches(catalogForBranch.branches || productResult.branches || []);
         setRole(productResult.role || "");
         setSuppliers((supplierResult.suppliers || []).filter((supplier) => supplier.is_active !== false));
 
-        const selectedBranch = productResult.branch_id;
-
-        if (!selectedBranch) {
+        if (!targetBranch) {
           throw new Error("No branch assigned or available.");
         }
 
-        setBranchId(selectedBranch);
+        setBranchId(targetBranch);
+
+        if (prefillReorder?.productId) {
+          const targetProduct = loadedProducts.find((p) => p.id === prefillReorder.productId);
+          if (targetProduct) {
+            setItems([{ product: targetProduct, quantity: 1, purchase_price: 0 }]);
+          }
+          onConsumePrefill?.();
+        }
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Unable to load purchase data."
@@ -130,7 +154,7 @@ export default function Purchases() {
     }
 
     void initialize();
-  }, []);
+  }, [onConsumePrefill, prefillReorder]);
 
   async function changeBranch(id: string) {
     try {

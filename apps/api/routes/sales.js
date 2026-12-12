@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const express = require("express");
 const router = express.Router();
 
@@ -354,6 +355,184 @@ router.post(
         status: 500,
         message: "Internal server error.",
         logLabel: "Bill cancel API error:",
+        error,
+      });
+    }
+  }
+);
+
+// Create a 30-day read-only share link for WhatsApp (Owner, Admin, Staff within own branch)
+router.post(
+  "/:saleId/share",
+  authenticate({ roles: ["owner", "admin", "staff"] }),
+  async (req, res) => {
+    try {
+      const profile = req.profile;
+
+      if (profile.role !== "owner" && !profile.branch_id) {
+        return sendError(res, {
+          status: 403,
+          message: "No branch assigned to this account.",
+        });
+      }
+
+      const { data: sale, error: saleError } = await supabaseAdmin
+        .from("sales")
+        .select("id, branch_id, invoice_number, customer_mobile, grand_total")
+        .eq("id", req.params.saleId)
+        .maybeSingle();
+
+      if (saleError) throw saleError;
+      if (!sale) {
+        return sendError(res, { status: 404, message: "Bill not found." });
+      }
+
+      if (profile.role !== "owner" && sale.branch_id !== profile.branch_id) {
+        return sendError(res, {
+          status: 403,
+          message: "You can only share bills for your assigned branch.",
+        });
+      }
+
+      const { data: branch, error: branchError } = await supabaseAdmin
+        .from("branches")
+        .select("branch_name")
+        .eq("id", sale.branch_id)
+        .maybeSingle();
+
+      if (branchError) throw branchError;
+
+      const rawToken = crypto.randomBytes(32).toString("base64url");
+      const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+      const { error: insertError } = await supabaseAdmin
+        .from("invoice_share_tokens")
+        .insert({
+          sale_id: sale.id,
+          branch_id: sale.branch_id,
+          token_hash: tokenHash,
+          expires_at: expiresAt,
+          created_by: req.user.id,
+        });
+
+      if (insertError) throw insertError;
+
+      const { error: auditError } = await supabaseAdmin.from("audit_logs").insert({
+        branch_id: sale.branch_id,
+        user_id: req.user.id,
+        action: "invoice_share_created",
+        table_name: "invoice_share_tokens",
+        record_id: sale.id,
+        details: {
+          invoice_number: sale.invoice_number,
+          expires_at: expiresAt,
+        },
+      });
+
+      if (auditError) throw auditError;
+
+      const configuredOrigin = (
+        process.env.APP_PUBLIC_URL ||
+        process.env.RENDER_EXTERNAL_URL ||
+        (req.get("host") ? `${req.protocol}://${req.get("host")}` : "")
+      ).replace(/\/+$/, "");
+
+      const sharePath = `/bill/${rawToken}`;
+      const shareUrl = configuredOrigin ? `${configuredOrigin}${sharePath}` : sharePath;
+
+      return sendSuccess(res, {
+        status: 201,
+        message: "Share link created.",
+        data: {
+          share_url: shareUrl,
+          share_path: sharePath,
+          expires_at: expiresAt,
+          invoice_number: sale.invoice_number,
+          customer_mobile: sale.customer_mobile || "",
+          grand_total: Number(sale.grand_total || 0),
+          shop_name: branch?.branch_name || "Mobile Touch",
+        },
+      });
+    } catch (error) {
+      return sendError(res, {
+        status: 500,
+        message: "Unable to create share link.",
+        logLabel: "Bill share POST error:",
+        error,
+      });
+    }
+  }
+);
+
+// Revoke all active share links for a bill (Owner, or Admin within own branch)
+router.post(
+  "/:saleId/revoke-share",
+  authenticate({ roles: ["owner", "admin"] }),
+  async (req, res) => {
+    try {
+      const profile = req.profile;
+
+      if (profile.role !== "owner" && !profile.branch_id) {
+        return sendError(res, {
+          status: 403,
+          message: "No branch assigned to this account.",
+        });
+      }
+
+      const { data: sale, error: saleError } = await supabaseAdmin
+        .from("sales")
+        .select("id, branch_id, invoice_number")
+        .eq("id", req.params.saleId)
+        .maybeSingle();
+
+      if (saleError) throw saleError;
+      if (!sale) {
+        return sendError(res, { status: 404, message: "Bill not found." });
+      }
+
+      if (profile.role !== "owner" && sale.branch_id !== profile.branch_id) {
+        return sendError(res, {
+          status: 403,
+          message: "You can only revoke share links for your assigned branch.",
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const { data: revokedRows, error: revokeError } = await supabaseAdmin
+        .from("invoice_share_tokens")
+        .update({ revoked_at: nowIso })
+        .eq("sale_id", sale.id)
+        .is("revoked_at", null)
+        .select("id");
+
+      if (revokeError) throw revokeError;
+
+      const revokedCount = (revokedRows || []).length;
+      const { error: auditError } = await supabaseAdmin.from("audit_logs").insert({
+        branch_id: sale.branch_id,
+        user_id: req.user.id,
+        action: "invoice_share_revoked",
+        table_name: "invoice_share_tokens",
+        record_id: sale.id,
+        details: {
+          invoice_number: sale.invoice_number,
+          revoked_count: revokedCount,
+          revoked_at: nowIso,
+        },
+      });
+
+      if (auditError) throw auditError;
+
+      return sendSuccess(res, {
+        message: "Share links revoked for this bill.",
+        data: { revoked_count: revokedCount },
+      });
+    } catch (error) {
+      return sendError(res, {
+        status: 500,
+        message: "Unable to revoke share links.",
+        logLabel: "Bill revoke share POST error:",
         error,
       });
     }

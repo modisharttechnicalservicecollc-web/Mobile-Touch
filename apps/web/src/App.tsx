@@ -1,10 +1,19 @@
-
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import "./App.css";
 import Auth from "./Auth";
 import { supabase } from "./lib/supabase";
 import { apiFetch } from "./lib/api";
+import {
+  applyBrandingToDocument,
+  DEFAULT_BRANDING,
+  fetchBranding,
+  type BrandingInfo,
+} from "./lib/branding";
+import { BrandLogo } from "./components/ui/BrandLogo";
+import { FeedbackProvider } from "./components/ui/FeedbackProvider";
+import { WakeUpScreen } from "./components/WakeUpScreen";
+import { PwaUpdateBanner } from "./components/PwaUpdateBanner";
 
 const Billing = lazy(() => import("./Billing"));
 const Purchases = lazy(() => import("./Purchases"));
@@ -20,6 +29,7 @@ const Dashboard = lazy(() => import("./Dashboard"));
 const Accounting = lazy(() => import("./Accounting"));
 const CashClosing = lazy(() => import("./CashClosing"));
 const AuditLogs = lazy(() => import("./AuditLogs"));
+const PublicBillView = lazy(() => import("./PublicBillView"));
 
 type Profile = {
   full_name: string;
@@ -28,24 +38,71 @@ type Profile = {
   is_active: boolean;
 };
 
-const menu = [
-  { name: "Dashboard", icon: "⌂" },
-  { name: "Billing", icon: "▣" },
-  { name: "Products", icon: "▤" },
-  { name: "Inventory & Stock", icon: "▦" },
-  { name: "Purchases", icon: "↓" },
-  { name: "Customers", icon: "♙" },
-  { name: "Suppliers", icon: "♧" },
-  { name: "Expenses", icon: "₹" },
-  { name: "Cash Closing", icon: "⊠" },
-  { name: "Sales Reports", icon: "▥" },
-  { name: "Accounting", icon: "?" },
-  { name: "Audit Logs", icon: "≡" },
-  { name: "Staff & Users", icon: "♧" },
-  { name: "Settings", icon: "⚙️" },
+type BranchOption = {
+  id: string;
+  branch_code: string;
+  branch_name: string;
+};
+
+type GlobalSearchResults = {
+  products: Array<{ id: string; product_code: string; product_name: string; selling_price: number }>;
+  customers: Array<{ id: string; customer_name: string; mobile: string }>;
+  invoices: Array<{ id: string; invoice_number: string; customer_name: string | null; grand_total: number }>;
+};
+
+type MenuSection = {
+  section: string;
+  items: Array<{
+    name: string;
+    label: string;
+    icon: string;
+    roles: Array<"owner" | "admin" | "staff">;
+  }>;
+};
+
+const MENU_SECTIONS: MenuSection[] = [
+  {
+    section: "Main",
+    items: [
+      { name: "Dashboard", label: "Dashboard", icon: "⌂", roles: ["owner", "admin"] },
+      { name: "Billing", label: "Billing", icon: "▣", roles: ["owner", "admin", "staff"] },
+    ],
+  },
+  {
+    section: "Inventory",
+    items: [
+      { name: "Products", label: "Products", icon: "▤", roles: ["owner", "admin"] },
+      { name: "Inventory & Stock", label: "Stock", icon: "▦", roles: ["owner", "admin"] },
+      { name: "Purchases", label: "Purchases", icon: "↓", roles: ["owner", "admin"] },
+      { name: "Suppliers", label: "Suppliers", icon: "♧", roles: ["owner", "admin"] },
+    ],
+  },
+  {
+    section: "Sales",
+    items: [
+      { name: "Sales Reports", label: "Sales Reports", icon: "▥", roles: ["owner", "admin"] },
+      { name: "Customers", label: "Customers", icon: "♙", roles: ["owner", "admin"] },
+      { name: "Cash Closing", label: "Cash Closing", icon: "⊠", roles: ["owner", "admin"] },
+    ],
+  },
+  {
+    section: "Finance",
+    items: [
+      { name: "Expenses", label: "Expenses", icon: "₹", roles: ["owner", "admin"] },
+      { name: "Accounting", label: "Accounting", icon: "∑", roles: ["owner"] },
+    ],
+  },
+  {
+    section: "Admin",
+    items: [
+      { name: "Staff & Users", label: "Staff", icon: "♟", roles: ["owner"] },
+      { name: "Audit Logs", label: "Audit Log", icon: "≡", roles: ["owner"] },
+      { name: "Settings", label: "Settings", icon: "⚙", roles: ["owner", "admin"] },
+    ],
+  },
 ];
 
-function App() {
+function AppShell() {
   const [active, setActive] = useState("Dashboard");
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -53,13 +110,41 @@ function App() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [accessError, setAccessError] = useState("");
 
-  // Role-based menu permissions
-  const visibleMenu =
-    profile?.role === "staff"
-      ? menu.filter((item) => item.name === "Billing")
-      : profile?.role === "admin"
-      ? menu.filter((item) => !["Staff & Users", "Accounting", "Audit Logs"].includes(item.name))
-      : menu;
+  const [branding, setBranding] = useState<BrandingInfo>(DEFAULT_BRANDING);
+  const [theme, setTheme] = useState<"light" | "dark">(() =>
+    localStorage.getItem("mt_theme") === "dark" ? "dark" : "light"
+  );
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+
+  const [branches, setBranches] = useState<BranchOption[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = useState("");
+  const [prefillReorder, setPrefillReorder] = useState<{
+    productId: string;
+    branchId: string;
+  } | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<GlobalSearchResults | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const refreshBranding = useCallback(async (branchId?: string | null) => {
+    const info = await fetchBranding(branchId);
+    setBranding(info);
+    applyBrandingToDocument(info);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("mt_theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void refreshBranding(profile?.branch_id);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [profile?.branch_id, refreshBranding]);
 
   // Check login session
   useEffect(() => {
@@ -68,25 +153,21 @@ function App() {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (mounted) {
         setSession(session);
+        setProfileLoading(Boolean(session));
         setAuthLoading(false);
-        if (!session) {
-          setProfile(null);
-          setProfileLoading(false);
-          setAccessError("");
-        }
       }
     });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (mounted) {
-        setSession(session);
-        setAuthLoading(false);
-        if (!session) {
+        setSession(nextSession);
+        if (!nextSession) {
           setProfile(null);
           setProfileLoading(false);
-          setAccessError("");
+        } else {
+          setProfileLoading(true);
         }
       }
     });
@@ -97,7 +178,6 @@ function App() {
     };
   }, []);
 
-  // Verify profile and periodically check account status
   const sessionToken = session?.access_token ?? null;
   const sessionUserId = session?.user.id ?? null;
 
@@ -115,7 +195,6 @@ function App() {
 
     async function verifyProfile() {
       if (isChecking || isSigningOut) return;
-
       isChecking = true;
 
       try {
@@ -145,247 +224,421 @@ function App() {
         setProfileLoading(false);
       } catch (err) {
         if (!activeEffect || isSigningOut) return;
-
         const apiErr = err as Error & { status?: number };
         if (apiErr.status === 403) {
           isSigningOut = true;
-          setAccessError(apiErr.message || "Your account does not have permission. Please contact the owner.");
-
+          setAccessError(
+            apiErr.message || "Your account does not have permission. Please contact the owner."
+          );
           setProfile(null);
           setProfileLoading(false);
-
-          const { error: signOutError } =
-            await supabase.auth.signOut();
-
+          const { error: signOutError } = await supabase.auth.signOut();
           if (signOutError && activeEffect) {
             setAccessError(
               "Your account is inactive. Sign-out could not be completed automatically. Please sign out manually."
             );
           }
-
           return;
         }
-
         if (!hasVerifiedProfile) {
           setAccessError(
             "Profile verification failed. Please check your connection and try again."
           );
         }
-
         setProfileLoading(false);
       } finally {
         isChecking = false;
       }
     }
 
-    // Verify immediately
     void verifyProfile();
-
-    // Recheck account status every 15 seconds
-    const statusInterval = window.setInterval(() => {
-      void verifyProfile();
-    }, 15000);
-
-    // Recheck when user returns to the browser tab
-    function handleVisibilityChange() {
-      if (document.visibilityState === "visible") {
-        void verifyProfile();
-      }
-    }
-
-    document.addEventListener(
-      "visibilitychange",
-      handleVisibilityChange
-    );
-
+    const interval = window.setInterval(verifyProfile, 30000);
     return () => {
       activeEffect = false;
-      window.clearInterval(statusInterval);
-
-      document.removeEventListener(
-        "visibilitychange",
-        handleVisibilityChange
-      );
+      window.clearInterval(interval);
     };
   }, [sessionToken, sessionUserId]);
 
-  async function handleLogout() {
-    const { error } = await supabase.auth.signOut();
+  // Load owner's branch list for top-bar selector
+  useEffect(() => {
+    if (profile?.role !== "owner") return;
+    let activeEffect = true;
+    apiFetch<{ branches?: BranchOption[] }>("/api/dashboard")
+      .then((res) => {
+        if (activeEffect && Array.isArray(res.branches)) {
+          setBranches(res.branches);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      activeEffect = false;
+    };
+  }, [profile?.role]);
 
-    if (error) {
-      setAccessError("Logout failed: " + error.message);
+  // Debounced global search
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!profile || trimmed.length < 2) {
+      return;
     }
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ q: trimmed });
+        if (profile.role === "owner" && selectedBranchId) {
+          params.set("branch_id", selectedBranchId);
+        }
+        const res = await apiFetch<GlobalSearchResults>(`/api/search?${params.toString()}`);
+        setSearchResults(res);
+        setSearchOpen(true);
+      } catch {
+        setSearchResults(null);
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [profile, searchQuery, selectedBranchId]);
+
+  const visibleSections = useMemo(() => {
+    if (!profile) return [];
+    return MENU_SECTIONS.map((group) => ({
+      section: group.section,
+      items: group.items.filter((item) => item.roles.includes(profile.role)),
+    })).filter((group) => group.items.length > 0);
+  }, [profile]);
+
+  async function handleLogout() {
+    await supabase.auth.signOut();
+    setProfile(null);
+    setUserMenuOpen(false);
+    setActive("Dashboard");
   }
 
-  if (authLoading) {
+  function handleNavigate(page: string) {
+    setActive(page);
+    setSidebarOpen(false);
+    setSearchOpen(false);
+    setUserMenuOpen(false);
+  }
+
+  function handleReorder(productId: string, targetBranchId: string) {
+    setPrefillReorder({ productId, branchId: targetBranchId });
+    handleNavigate("Purchases");
+  }
+
+  const publicBillMatch = window.location.pathname.match(/^\/bill\/([A-Za-z0-9_-]+)$/);
+  const publicBillToken = publicBillMatch ? publicBillMatch[1] : null;
+
+  const content = (() => {
+    if (publicBillToken) {
+      return (
+        <Suspense fallback={<div className="auth-loading">Loading bill...</div>}>
+          <PublicBillView token={publicBillToken} branding={branding} />
+        </Suspense>
+      );
+    }
+
+    if (authLoading) {
+      return <div className="auth-loading">Checking login session...</div>;
+    }
+
+    if (!session) {
+      return <Auth branding={branding} />;
+    }
+
+    if (profileLoading) {
+      return <div className="auth-loading">Verifying user permissions...</div>;
+    }
+
+    if (!profile) {
+      return (
+        <div className="auth-page">
+          <div className="auth-card">
+            <div className="auth-brand">
+              <div style={{ display: "flex", justifyContent: "center", marginBottom: "14px" }}>
+                <BrandLogo logoUrl={branding.logo_url} shopName={branding.shop_name} size={58} />
+              </div>
+              <h1>{branding.shop_name}</h1>
+            </div>
+            <h2>Access Verification</h2>
+            <p className="auth-error">
+              {accessError || "Your profile could not be verified."}
+            </p>
+            <button className="auth-submit" onClick={handleLogout}>
+              Sign Out
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     return (
-      <div className="auth-loading">
-        Checking login session...
-      </div>
-    );
-  }
+      <div className="app">
+        {sidebarOpen && (
+          <div
+            className="sidebar-backdrop"
+            onClick={() => setSidebarOpen(false)}
+            aria-hidden="true"
+          />
+        )}
 
-  if (!session) {
-    return <Auth />;
-  }
-
-  if (profileLoading) {
-    return (
-      <div className="auth-loading">
-        Verifying user permissions...
-      </div>
-    );
-  }
-
-  if (!profile) {
-    return (
-      <div className="auth-page">
-        <div className="auth-card">
-          <div className="auth-brand">
-            <div className="auth-brand-icon">M</div>
-            <h1>MOBILE TOUCH</h1>
+        <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
+          <div className="brand">
+            <BrandLogo logoUrl={branding.logo_url} shopName={branding.shop_name} size={40} />
+            <div>
+              <h2>{branding.shop_name}</h2>
+              <span>Shop Management</span>
+            </div>
           </div>
 
-          <h2>Access Verification</h2>
+          <nav>
+            {visibleSections.map((group) => (
+              <div className="sidebar-section" key={group.section}>
+                <div className="sidebar-section-label">{group.section}</div>
+                {group.items.map((item) => (
+                  <button
+                    key={item.name}
+                    className={`menu-item ${active === item.name ? "active" : ""}`}
+                    onClick={() => handleNavigate(item.name)}
+                  >
+                    <span className="menu-icon">{item.icon}</span>
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </nav>
 
-          <p className="auth-error">
-            {accessError || "Your profile could not be verified."}
-          </p>
+          <div className="sidebar-footer">
+            <span>Designed by Osama Rehman</span>
+            <small>Version 1.0 • India</small>
+          </div>
+        </aside>
 
-          <button
-            className="auth-submit"
-            onClick={handleLogout}
-          >
-            Sign Out
-          </button>
-        </div>
+        <main className="main">
+          <header className="topbar">
+            <div className="topbar-left">
+              <button
+                type="button"
+                className="mobile-menu-btn"
+                aria-label="Toggle navigation menu"
+                onClick={() => setSidebarOpen((open) => !open)}
+              >
+                ☰
+              </button>
+              <div>
+                <span className="breadcrumb">{branding.shop_name} /</span>
+                <h2>{active}</h2>
+              </div>
+            </div>
+
+            <div className="topbar-controls">
+              <div className="global-search-wrap">
+                <input
+                  type="search"
+                  className="global-search-input"
+                  placeholder="Search products, customers, bills..."
+                  value={searchQuery}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSearchQuery(val);
+                    if (val.trim().length < 2) {
+                      setSearchResults(null);
+                      setSearchOpen(false);
+                    }
+                  }}
+                  onFocus={() => {
+                    if (searchResults) setSearchOpen(true);
+                  }}
+                />
+                {searchOpen && searchResults && (
+                  <div className="global-search-dropdown">
+                    {searchResults.products.length === 0 &&
+                    searchResults.customers.length === 0 &&
+                    searchResults.invoices.length === 0 ? (
+                      <div className="empty-state" style={{ padding: "12px" }}>
+                        No matches for &ldquo;{searchQuery}&rdquo;
+                      </div>
+                    ) : (
+                      <>
+                        {searchResults.products.length > 0 && (
+                          <>
+                            <div className="global-search-group">Products</div>
+                            {searchResults.products.map((p) => (
+                              <button
+                                key={p.id}
+                                type="button"
+                                className="global-search-item"
+                                onClick={() => handleNavigate(profile.role === "staff" ? "Billing" : "Products")}
+                              >
+                                <span>{p.product_name}</span>
+                                <small>{p.product_code}</small>
+                              </button>
+                            ))}
+                          </>
+                        )}
+                        {searchResults.customers.length > 0 && profile.role !== "staff" && (
+                          <>
+                            <div className="global-search-group">Customers</div>
+                            {searchResults.customers.map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                className="global-search-item"
+                                onClick={() => handleNavigate("Customers")}
+                              >
+                                <span>{c.customer_name}</span>
+                                <small>{c.mobile}</small>
+                              </button>
+                            ))}
+                          </>
+                        )}
+                        {searchResults.invoices.length > 0 && (
+                          <>
+                            <div className="global-search-group">Invoices</div>
+                            {searchResults.invoices.map((inv) => (
+                              <button
+                                key={inv.id}
+                                type="button"
+                                className="global-search-item"
+                                onClick={() => handleNavigate(profile.role === "staff" ? "Billing" : "Sales Reports")}
+                              >
+                                <span>{inv.invoice_number}</span>
+                                <small>₹{Number(inv.grand_total || 0).toLocaleString("en-IN")}</small>
+                              </button>
+                            ))}
+                          </>
+                        )}
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="global-search-item"
+                      style={{ justifyContent: "center", color: "var(--text-secondary)", fontSize: "11px" }}
+                      onClick={() => setSearchOpen(false)}
+                    >
+                      Close search
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {profile.role === "owner" && branches.length > 0 && (
+                <select
+                  aria-label="Select active branch"
+                  className="topbar-branch-select"
+                  value={selectedBranchId}
+                  onChange={(e) => setSelectedBranchId(e.target.value)}
+                >
+                  <option value="">All Branches</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.branch_name} ({b.branch_code})
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <button
+                type="button"
+                className="theme-toggle-btn"
+                onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+                title="Toggle light or dark mode"
+              >
+                {theme === "light" ? "☾ Dark" : "☀ Light"}
+              </button>
+
+              <div className="user-menu-wrap">
+                <button
+                  type="button"
+                  className="user-menu-trigger"
+                  onClick={() => setUserMenuOpen((open) => !open)}
+                >
+                  <div className="avatar">
+                    {(profile.full_name || "U").charAt(0).toUpperCase()}
+                  </div>
+                  <div style={{ textAlign: "left" }}>
+                    <strong style={{ display: "block", fontSize: "12px" }}>
+                      {profile.full_name || session.user.email}
+                    </strong>
+                    <small style={{ fontSize: "10px", color: "var(--text-secondary)" }}>
+                      {profile.role.toUpperCase()}
+                    </small>
+                  </div>
+                </button>
+                {userMenuOpen && (
+                  <div className="user-menu-dropdown">
+                    {profile.role !== "staff" && (
+                      <button type="button" onClick={() => handleNavigate("Settings")}>
+                        Settings
+                      </button>
+                    )}
+                    <button type="button" onClick={handleLogout}>
+                      Logout
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </header>
+
+          <section className="content">
+            <Suspense fallback={<div className="placeholder">Loading module...</div>}>
+              {active === "Dashboard" && profile.role !== "staff" ? (
+                <Dashboard
+                  role={profile.role}
+                  branchId={profile.branch_id}
+                  selectedBranchId={selectedBranchId}
+                  shopName={branding.shop_name}
+                  onNavigate={handleNavigate}
+                  onReorder={handleReorder}
+                />
+              ) : active === "Products" ? (
+                <Products />
+              ) : active === "Inventory & Stock" ? (
+                <Inventory />
+              ) : active === "Billing" ? (
+                <Billing />
+              ) : active === "Purchases" ? (
+                <Purchases
+                  prefillReorder={prefillReorder}
+                  onConsumePrefill={() => setPrefillReorder(null)}
+                />
+              ) : active === "Customers" ? (
+                <Customers />
+              ) : active === "Suppliers" ? (
+                <Suppliers />
+              ) : active === "Accounting" && profile.role === "owner" ? (
+                <Accounting />
+              ) : active === "Audit Logs" && profile.role === "owner" ? (
+                <AuditLogs />
+              ) : active === "Sales Reports" ? (
+                <SalesReports role={profile.role} />
+              ) : active === "Expenses" &&
+                (profile.role === "owner" || profile.role === "admin") ? (
+                <Expenses role={profile.role} branchId={profile.branch_id} />
+              ) : active === "Cash Closing" &&
+                (profile.role === "owner" || profile.role === "admin") ? (
+                <CashClosing role={profile.role} branchId={profile.branch_id} />
+              ) : active === "Staff & Users" && profile.role === "owner" ? (
+                <StaffUsers />
+              ) : active === "Settings" &&
+                (profile.role === "owner" || profile.role === "admin") ? (
+                <Settings onBrandingUpdated={() => void refreshBranding(profile.branch_id)} />
+              ) : (
+                <Billing />
+              )}
+            </Suspense>
+          </section>
+        </main>
       </div>
     );
-  }
+  })();
 
   return (
-    <div className="app">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-icon">M</div>
-
-          <div>
-            <h2>MOBILE TOUCH</h2>
-            <span>Shop Management</span>
-          </div>
-        </div>
-
-        <div className="menu-label">MAIN MENU</div>
-
-        <nav>
-          {visibleMenu.map((item) => (
-            <button
-              key={item.name}
-              className={`menu-item ${
-                active === item.name ? "active" : ""
-              }`}
-              onClick={() => setActive(item.name)}
-            >
-              <span className="menu-icon">{item.icon}</span>
-              {item.name}
-            </button>
-          ))}
-        </nav>
-
-        <div className="sidebar-footer">
-          <span>Designed by Osama Rehman</span>
-          <small>Version 1.0 • India</small>
-        </div>
-      </aside>
-
-      <main className="main">
-        <header className="topbar">
-          <div>
-            <span className="breadcrumb">
-              Shop Management /
-            </span>
-            <h2>{active}</h2>
-          </div>
-
-          <div className="profile">
-            <span className="currency">₹ INR</span>
-
-            <div className="avatar">
-              {(profile.full_name || "U")
-                .charAt(0)
-                .toUpperCase()}
-            </div>
-
-            <div>
-              <strong>
-                {profile.full_name || session.user.email}
-              </strong>
-              <small>{profile.role.toUpperCase()}</small>
-            </div>
-
-            <button
-              className="auth-logout"
-              onClick={handleLogout}
-            >
-              Logout
-            </button>
-          </div>
-        </header>
-
-        <section className="content">
-          <Suspense fallback={<div className="placeholder">Loading module...</div>}>
-          {active === "Dashboard" ? (
-            <Dashboard role={profile.role} branchId={profile.branch_id} onNavigate={setActive} />
-          ) : active === "Products" ? (
-            <Products />
-          ) : active === "Inventory & Stock" ? (
-            <Inventory />
-          ) : active === "Billing" ? (
-            <Billing />
-          ) : active === "Purchases" ? (
-            <Purchases />
-          ) : active === "Customers" ? (
-            <Customers />
-          ) : active === "Suppliers" ? (
-            <Suppliers />
-          ) : active === "Accounting" &&
-            profile.role === "owner" ? (
-            <Accounting />
-          ) : active === "Audit Logs" &&
-            profile.role === "owner" ? (
-            <AuditLogs />
-          ) : active === "Sales Reports" ? (
-            <SalesReports role={profile.role} />
-          ) : active === "Expenses" &&
-            (profile.role === "owner" || profile.role === "admin") ? (
-            <Expenses role={profile.role} branchId={profile.branch_id} />
-          ) : active === "Cash Closing" &&
-            (profile.role === "owner" || profile.role === "admin") ? (
-            <CashClosing role={profile.role} branchId={profile.branch_id} />
-          ) : active === "Staff & Users" &&
-            profile.role === "owner" ? (
-            <StaffUsers />
-          ) : active === "Settings" &&
-            (profile.role === "owner" || profile.role === "admin") ? (
-            <Settings />
-          ) : (
-            <div className="placeholder">
-              <div className="placeholder-icon">▣</div>
-              <h2>{active}</h2>
-              <p>
-                This module will be developed in the upcoming steps.
-              </p>
-
-              <button onClick={() => setActive("Dashboard")}>
-                Back to Dashboard
-              </button>
-            </div>
-          )}
-          </Suspense>
-        </section>
-      </main>
-    </div>
+    <FeedbackProvider>
+      <WakeUpScreen branding={branding}>{content}</WakeUpScreen>
+      <PwaUpdateBanner />
+    </FeedbackProvider>
   );
 }
 
-export default App;
+export default AppShell;
