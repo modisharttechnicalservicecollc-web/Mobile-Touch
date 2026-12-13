@@ -1,3 +1,10 @@
+export type OtherBranchAvailability = {
+  branch_id: string;
+  branch_code: string;
+  branch_name: string;
+  quantity: number;
+};
+
 export type Product = {
   id: string;
   code: string;
@@ -12,6 +19,7 @@ export type Product = {
   gst_rate?: number;
   price_includes_gst?: boolean;
   stock: number;
+  other_branches?: OtherBranchAvailability[];
 };
 
 export type GstModeOverride = "inclusive" | "exclusive" | "none";

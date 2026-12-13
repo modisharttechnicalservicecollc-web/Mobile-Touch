@@ -16,7 +16,9 @@ import {
   clearBillingDraft,
   getBillingDraftKey,
   loadBillingDraft,
+  reconcileCartWithBranchProducts,
   saveBillingDraft,
+  type CartBranchConflict,
 } from "./components/billing/billingDraft";
 import { useFeedback } from "./components/ui/feedbackContext";
 
@@ -42,6 +44,7 @@ import type {
   CartItem,
   GstModeOverride,
   InvoiceBranch,
+  OtherBranchAvailability,
   Product,
   SavedSaleTotals,
 } from "./components/billing/types";
@@ -120,8 +123,18 @@ export default function Billing({
     invoice_number: string;
     hasMobile: boolean;
   } | null>(null);
+  const [requestingTransferKey, setRequestingTransferKey] = useState("");
+  const [branchSwitchCheck, setBranchSwitchCheck] = useState<{
+    branchName: string;
+    conflicts: CartBranchConflict[];
+    adjustedCart: CartItem[];
+  } | null>(null);
   const scanInputRef = useRef<HTMLInputElement | null>(null);
   const draftReadyRef = useRef(false);
+  const cartRef = useRef<CartItem[]>([]);
+  useEffect(() => {
+    cartRef.current = cart;
+  }, [cart]);
   const [restoredDraftBanner, setRestoredDraftBanner] = useState(false);
   const [scanFeedback, setScanFeedback] = useState<{
     kind: "success" | "error";
@@ -132,10 +145,13 @@ export default function Billing({
 
   const billNumber = "PENDING";
 
-  const loadProducts = useCallback(async (branchId: string) => {
+  const loadProducts = useCallback(async (branchId: string, options?: { clearCart?: boolean }) => {
     setProductsLoading(true);
     setProductLoadError("");
-    setCart([]);
+    if (options?.clearCart) {
+      setCart([]);
+      setEditingQuantities({});
+    }
     setInvoiceBranch(null);
 
     try {
@@ -143,12 +159,35 @@ export default function Billing({
         `/api/billing/catalog?branch_id=${encodeURIComponent(branchId)}`
       );
 
-      setProducts(result.products || []);
+      const nextProducts = result.products || [];
+      const nextBranches = result.branches || [];
+      setProducts(nextProducts);
       setQuickAddProductIds(result.quick_add_product_ids || []);
-      setBranches(result.branches || []);
+      setBranches(nextBranches);
       setInvoiceBranch(result.invoice_branch || null);
       setUserRole(result.role || "");
       setCashierName(result.full_name || "");
+
+      if (!options?.clearCart && cartRef.current.length > 0) {
+        const { conflicts, adjustedCart } = reconcileCartWithBranchProducts(
+          cartRef.current,
+          nextProducts
+        );
+        if (conflicts.length > 0) {
+          const targetBranchName =
+            nextBranches.find((b) => b.id === branchId)?.branch_name ||
+            result.invoice_branch?.branch_name ||
+            "selected branch";
+          setBranchSwitchCheck({
+            branchName: targetBranchName,
+            conflicts,
+            adjustedCart,
+          });
+        } else {
+          setCart(adjustedCart);
+          setEditingQuantities({});
+        }
+      }
     } catch (error) {
       console.error("Product loading error:", error);
       setProductLoadError(
@@ -184,7 +223,12 @@ export default function Billing({
 
         const savedDraft = loadBillingDraft(getBillingDraftKey(userId, branchId));
         if (savedDraft) {
-          setCart(savedDraft.cart);
+          const loadedProducts = result.products || [];
+          const { conflicts, adjustedCart } = reconcileCartWithBranchProducts(
+            savedDraft.cart,
+            loadedProducts
+          );
+          setCart(conflicts.length === 0 ? adjustedCart : savedDraft.cart);
           setCustomerName(savedDraft.customerName);
           setCustomerMobile(savedDraft.customerMobile);
           setAlternate(savedDraft.alternate);
@@ -198,6 +242,17 @@ export default function Billing({
           setGstEnabled(savedDraft.gstEnabled);
           setGstRate(savedDraft.gstRate);
           setRestoredDraftBanner(true);
+          if (conflicts.length > 0) {
+            const targetBranchName =
+              (result.branches || []).find((b) => b.id === branchId)?.branch_name ||
+              result.invoice_branch?.branch_name ||
+              "current branch";
+            setBranchSwitchCheck({
+              branchName: targetBranchName,
+              conflicts,
+              adjustedCart,
+            });
+          }
         }
         draftReadyRef.current = true;
         setProductsLoading(false);
@@ -462,6 +517,43 @@ export default function Billing({
       );
     } finally {
       setCustomerSaving(false);
+    }
+  }
+
+  async function handleRequestTransfer(
+    product: Product,
+    fromBranch: OtherBranchAvailability
+  ) {
+    if (!selectedBranch) {
+      toast.error("Select a billing branch first.");
+      return;
+    }
+    const reqKey = `${product.id}:${fromBranch.branch_id}`;
+    const inCartQty = cart.find((c) => c.product.id === product.id)?.quantity || 0;
+    const neededQty = Math.max(1, inCartQty - Math.max(0, product.stock));
+    const requestQty = Math.min(neededQty, fromBranch.quantity);
+
+    try {
+      setRequestingTransferKey(reqKey);
+      await apiFetch("/api/billing/transfer-request", {
+        method: "POST",
+        body: JSON.stringify({
+          from_branch_id: fromBranch.branch_id,
+          to_branch_id: selectedBranch,
+          product_id: product.id,
+          quantity: requestQty,
+          notes: "Requested from Billing",
+        }),
+      });
+      toast.success(
+        `Requested ${requestQty} × ${product.name} from ${fromBranch.branch_name}.`
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to send transfer request."
+      );
+    } finally {
+      setRequestingTransferKey("");
     }
   }
 
@@ -1152,6 +1244,8 @@ export default function Billing({
           products={products}
           filteredProducts={filteredProducts}
           quickAddProductIds={quickAddProductIds}
+          cartQuantities={Object.fromEntries(cart.map((c) => [c.product.id, c.quantity]))}
+          requestingTransferKey={requestingTransferKey}
           productsLoading={productsLoading}
           savingBill={savingBill}
           onSearchChange={setSearch}
@@ -1160,6 +1254,7 @@ export default function Billing({
           onModelChange={setModel}
           onCategoryChange={setCategory}
           onQuickAddProduct={quickAddProduct}
+          onRequestTransfer={(product, fromBranch) => void handleRequestTransfer(product, fromBranch)}
         />
 
         <section className="cart-panel" id="billing-cart-panel">
@@ -1341,6 +1436,78 @@ export default function Billing({
           >
             {savingBill ? "Saving..." : "Save & Print"}
           </ShinyButton>
+        </div>
+      )}
+      {branchSwitchCheck && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Branch stock check"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.55)",
+            zIndex: 90,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            style={{
+              width: "min(480px, 100%)",
+              background: "var(--bg-card, #ffffff)",
+              color: "var(--text-primary)",
+              borderRadius: "12px",
+              padding: "20px",
+              boxShadow: "0 20px 50px rgba(15, 23, 42, 0.22)",
+              display: "grid",
+              gap: "12px",
+            }}
+          >
+            <h3 style={{ margin: 0 }}>Stock changed for {branchSwitchCheck.branchName}</h3>
+            <p style={{ margin: 0, fontSize: "13px", color: "var(--text-secondary)" }}>
+              Some items in the current bill are out of stock or have lower stock at{" "}
+              <strong>{branchSwitchCheck.branchName}</strong>:
+            </p>
+            <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "13px", display: "grid", gap: "4px" }}>
+              {branchSwitchCheck.conflicts.map((c) => (
+                <li key={c.productId}>
+                  <strong>{c.productName}</strong> ({c.productCode}): wanted {c.requestedQty}, available{" "}
+                  <strong style={{ color: c.availableQty <= 0 ? "#dc2626" : "#b45309" }}>
+                    {c.availableQty}
+                  </strong>
+                </li>
+              ))}
+            </ul>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap", marginTop: "4px" }}>
+              <button
+                type="button"
+                className="module-secondary"
+                onClick={() => {
+                  setCart([]);
+                  setEditingQuantities({});
+                  setBranchSwitchCheck(null);
+                  toast.info("Cart cleared for the selected branch.");
+                }}
+              >
+                Clear cart
+              </button>
+              <button
+                type="button"
+                className="module-primary"
+                onClick={() => {
+                  setCart(branchSwitchCheck.adjustedCart);
+                  setEditingQuantities({});
+                  setBranchSwitchCheck(null);
+                  toast.info("Cart adjusted to available branch stock.");
+                }}
+              >
+                Keep and adjust
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

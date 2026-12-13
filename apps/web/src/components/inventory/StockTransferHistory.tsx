@@ -11,6 +11,8 @@ type StockTransferHistoryProps = {
   onRefresh: () => void;
   onReceive: (transfer: StockTransfer) => void;
   onCancel: (transfer: StockTransfer) => void;
+  onApproveRequest?: (transfer: StockTransfer) => void;
+  onRejectRequest?: (transfer: StockTransfer) => void;
 };
 
 export function StockTransferHistory({
@@ -23,6 +25,8 @@ export function StockTransferHistory({
   onRefresh,
   onReceive,
   onCancel,
+  onApproveRequest,
+  onRejectRequest,
 }: StockTransferHistoryProps) {
   return (
     <div style={{ marginTop: "28px" }}>
@@ -98,12 +102,22 @@ export function StockTransferHistory({
 
             <tbody>
               {transfers.map((transfer) => {
-                const isPending = transfer.status.toLowerCase() === "pending";
+                const statusLower = transfer.status.toLowerCase();
+                const isPending = statusLower === "pending";
+                const isRequested = statusLower === "requested";
                 const canReceive = branches.some(
                   (branch) => branch.id === transfer.to_branch?.id
                 );
                 const canCancel = branches.some(
                   (branch) => branch.id === transfer.from_branch?.id
+                );
+                const canApprove = branches.some(
+                  (branch) => branch.id === transfer.from_branch?.id
+                );
+                const canReject = branches.some(
+                  (branch) =>
+                    branch.id === transfer.from_branch?.id ||
+                    branch.id === transfer.to_branch?.id
                 );
 
                 return (
@@ -219,7 +233,47 @@ export function StockTransferHistory({
                     </td>
 
                     <td data-label="" style={{ padding: "12px" }}>
-                      {isPending ? (
+                      {isRequested ? (
+                        <div style={{ display: "flex", gap: "7px", flexWrap: "wrap" }}>
+                          {canApprove && onApproveRequest && (
+                            <button
+                              type="button"
+                              onClick={() => onApproveRequest(transfer)}
+                              disabled={!!transferActionId}
+                              style={{
+                                padding: "7px 10px",
+                                border: "1px solid #16a34a",
+                                borderRadius: "6px",
+                                background: "#16a34a",
+                                color: "#ffffff",
+                                cursor: "pointer",
+                              }}
+                            >
+                              {transferActionId === transfer.id ? "Processing..." : "Approve"}
+                            </button>
+                          )}
+                          {canReject && onRejectRequest && (
+                            <button
+                              type="button"
+                              onClick={() => onRejectRequest(transfer)}
+                              disabled={!!transferActionId}
+                              style={{
+                                padding: "7px 10px",
+                                border: "1px solid #dc2626",
+                                borderRadius: "6px",
+                                background: "#ffffff",
+                                color: "#dc2626",
+                                cursor: "pointer",
+                              }}
+                            >
+                              Reject
+                            </button>
+                          )}
+                          {!canApprove && !canReject && (
+                            <span style={{ color: "#64748b" }}>Awaiting approval</span>
+                          )}
+                        </div>
+                      ) : isPending ? (
                         <div style={{ display: "flex", gap: "7px", flexWrap: "wrap" }}>
                           {canReceive && (
                             <button

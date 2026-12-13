@@ -16,6 +16,40 @@ export type StockUploadRow = {
   reason: string;
 };
 
+export function downloadAllBranchesStockExcel(
+  branches: Array<{ id: string; branch_code: string; branch_name: string }>,
+  rows: Array<{
+    product_name: string;
+    product_code: string;
+    total_quantity?: number;
+    quantity: number;
+    stock_status: string;
+    branches?: Array<{ branch_id: string; quantity: number }>;
+  }>
+) {
+  const header = [
+    "Product",
+    "Product Code",
+    ...branches.map((b) => `${b.branch_name} (${b.branch_code})`),
+    "Total",
+    "Status",
+  ];
+  const dataRows = rows.map((row) => {
+    const qtyByBranch = new Map((row.branches || []).map((cell) => [cell.branch_id, cell.quantity]));
+    return [
+      row.product_name,
+      row.product_code,
+      ...branches.map((b) => qtyByBranch.get(b.id) ?? 0),
+      row.total_quantity ?? row.quantity ?? 0,
+      row.stock_status,
+    ];
+  });
+  downloadXlsxWorkbook(
+    [{ name: "All Branches Stock", rows: [header, ...dataRows] }],
+    "Mobile_Touch_All_Branches_Stock.xlsx"
+  );
+}
+
 export function downloadStockTemplate(branchCode: string, products: StockTemplateProduct[]) {
   const sheets: XlsxSheet[] = [
     {

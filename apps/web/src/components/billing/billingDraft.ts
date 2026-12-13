@@ -1,4 +1,4 @@
-import type { CartItem } from "./types";
+import type { CartItem, Product } from "./types";
 import type { SalePaymentMethod } from "../../constants/paymentMethods";
 
 export const BILLING_DRAFT_PREFIX = "mt_billing_draft_v1";
@@ -146,4 +146,52 @@ export function clearAllBillingDrafts(
   } catch {
     // Ignore storage errors
   }
+}
+
+export type CartBranchConflict = {
+  productId: string;
+  productName: string;
+  productCode: string;
+  requestedQty: number;
+  availableQty: number;
+};
+
+export function reconcileCartWithBranchProducts(
+  cart: CartItem[],
+  nextProducts: Product[]
+): {
+  conflicts: CartBranchConflict[];
+  adjustedCart: CartItem[];
+} {
+  const byId = new Map(nextProducts.map((p) => [p.id, p]));
+  const conflicts: CartBranchConflict[] = [];
+  const adjustedCart: CartItem[] = [];
+
+  for (const item of cart) {
+    const matched = byId.get(item.product.id);
+    const availableQty = matched ? Math.max(0, Number(matched.stock || 0)) : 0;
+    if (!matched || availableQty < item.quantity) {
+      conflicts.push({
+        productId: item.product.id,
+        productName: item.product.name,
+        productCode: item.product.code,
+        requestedQty: item.quantity,
+        availableQty,
+      });
+    }
+    if (matched && availableQty > 0) {
+      const nextQty = Math.min(item.quantity, availableQty);
+      const nextSerials = item.warranty
+        ? Array.from({ length: nextQty }, (_, idx) => item.serialNumbers[idx] || "")
+        : [];
+      adjustedCart.push({
+        ...item,
+        product: matched,
+        quantity: nextQty,
+        serialNumbers: nextSerials,
+      });
+    }
+  }
+
+  return { conflicts, adjustedCart };
 }

@@ -6,6 +6,7 @@ import {
   clearBillingDraft,
   getBillingDraftKey,
   loadBillingDraft,
+  reconcileCartWithBranchProducts,
   saveBillingDraft,
   type BillingDraft,
 } from "./billingDraft.ts";
@@ -102,5 +103,66 @@ describe("billingDraft sessionStorage helpers", () => {
     assert.equal(storage.getItem(getBillingDraftKey("user-a", "branch-1")), null);
     assert.equal(storage.getItem(getBillingDraftKey("user-a", "branch-2")), null);
     assert.equal(storage.getItem("unrelated_key"), "keep-me");
+  });
+
+  it("reconcileCartWithBranchProducts detects out/short stock and adjusts cart safely", () => {
+    const prodA = {
+      id: "p1",
+      code: "P1",
+      barcode: "",
+      name: "Cable",
+      brand: "",
+      model: "",
+      category: "",
+      price: 500,
+      stock: 5,
+    };
+    const prodB = {
+      id: "p2",
+      code: "P2",
+      barcode: "",
+      name: "Charger",
+      brand: "",
+      model: "",
+      category: "",
+      price: 1000,
+      stock: 4,
+    };
+    const cart = [
+      {
+        product: prodA,
+        quantity: 3,
+        warranty: true,
+        serialNumber: "S1,S2,S3",
+        serialNumbers: ["S1", "S2", "S3"],
+      },
+      {
+        product: prodB,
+        quantity: 2,
+        warranty: false,
+        serialNumber: "",
+        serialNumbers: [],
+      },
+    ];
+
+    const nextProducts = [
+      { ...prodA, stock: 2, price: 550 },
+      { ...prodB, stock: 0 },
+    ];
+
+    const { conflicts, adjustedCart } = reconcileCartWithBranchProducts(cart, nextProducts);
+    assert.equal(conflicts.length, 2);
+    assert.deepEqual(
+      conflicts.map((c) => [c.productId, c.requestedQty, c.availableQty]),
+      [
+        ["p1", 3, 2],
+        ["p2", 2, 0],
+      ]
+    );
+    assert.equal(adjustedCart.length, 1);
+    assert.equal(adjustedCart[0].product.id, "p1");
+    assert.equal(adjustedCart[0].product.price, 550);
+    assert.equal(adjustedCart[0].quantity, 2);
+    assert.deepEqual(adjustedCart[0].serialNumbers, ["S1", "S2"]);
   });
 });

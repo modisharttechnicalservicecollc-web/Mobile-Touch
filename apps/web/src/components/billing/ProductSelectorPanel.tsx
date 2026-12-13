@@ -1,5 +1,5 @@
 import { useMemo, useState, type RefObject } from "react";
-import type { Product } from "./types";
+import type { OtherBranchAvailability, Product } from "./types";
 
 type ProductSelectorPanelProps = {
   search: string;
@@ -14,6 +14,8 @@ type ProductSelectorPanelProps = {
   products: Product[];
   filteredProducts: Product[];
   quickAddProductIds?: string[];
+  cartQuantities?: Record<string, number>;
+  requestingTransferKey?: string;
   productsLoading: boolean;
   savingBill: boolean;
   onSearchChange: (value: string) => void;
@@ -22,6 +24,7 @@ type ProductSelectorPanelProps = {
   onModelChange: (value: string) => void;
   onCategoryChange: (value: string) => void;
   onQuickAddProduct: (product: Product) => void;
+  onRequestTransfer?: (product: Product, fromBranch: OtherBranchAvailability) => void;
 };
 
 const moneyInr = (value: number) =>
@@ -50,6 +53,8 @@ export function ProductSelectorPanel({
   products,
   filteredProducts,
   quickAddProductIds = [],
+  cartQuantities = {},
+  requestingTransferKey = "",
   productsLoading,
   savingBill,
   onSearchChange,
@@ -58,6 +63,7 @@ export function ProductSelectorPanel({
   onModelChange,
   onCategoryChange,
   onQuickAddProduct,
+  onRequestTransfer,
 }: ProductSelectorPanelProps) {
   const [highlightIndex, setHighlightIndex] = useState(0);
   const [browseOpen, setBrowseOpen] = useState(false);
@@ -99,6 +105,67 @@ export function ProductSelectorPanel({
     onQuickAddProduct(product);
     onSearchChange("");
     setHighlightIndex(0);
+  }
+
+  function renderOtherBranches(product: Product) {
+    const wantedQty = Math.max(1, cartQuantities[product.id] || 0);
+    const shortHere = product.stock <= 0 || product.stock < wantedQty;
+    const otherBranches = (product.other_branches || []).filter((b) => b.quantity > 0);
+    if (!shortHere || otherBranches.length === 0) return null;
+
+    return (
+      <div
+        style={{
+          marginTop: "6px",
+          paddingTop: "6px",
+          borderTop: "1px dashed var(--border-color, #e2e8f0)",
+          fontSize: "11px",
+          color: "var(--text-secondary)",
+          display: "grid",
+          gap: "5px",
+        }}
+      >
+        <span>
+          <strong style={{ color: "#b91c1c" }}>
+            {product.stock <= 0 ? "Out of stock here" : `Only ${product.stock} here`}
+          </strong>{" "}
+          · Available at:{" "}
+          {otherBranches.map((b) => `${b.branch_name} (${b.quantity})`).join(", ")}
+        </span>
+        {onRequestTransfer && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
+            {otherBranches.map((b) => {
+              const reqKey = `${product.id}:${b.branch_id}`;
+              return (
+                <button
+                  key={b.branch_id}
+                  type="button"
+                  disabled={savingBill || requestingTransferKey === reqKey}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRequestTransfer(product, b);
+                  }}
+                  style={{
+                    padding: "4px 8px",
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    borderRadius: "6px",
+                    border: "1px solid var(--brand-primary, #2563eb)",
+                    background: "var(--bg-surface, #ffffff)",
+                    color: "var(--brand-primary, #2563eb)",
+                    cursor: "pointer",
+                  }}
+                >
+                  {requestingTransferKey === reqKey
+                    ? "Requesting..."
+                    : `Request from ${b.branch_code || b.branch_name}`}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (
@@ -201,64 +268,72 @@ export function ProductSelectorPanel({
                 const outOfStock = product.stock <= 0;
                 const isHighlighted = idx === highlightIndex;
                 return (
-                  <button
+                  <div
                     key={product.id}
-                    type="button"
-                    role="option"
-                    aria-selected={isHighlighted}
-                    disabled={outOfStock || savingBill}
-                    onMouseEnter={() => setHighlightIndex(idx)}
-                    onClick={() => addIfInStock(product)}
                     style={{
-                      width: "100%",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: "10px",
-                      padding: "10px 12px",
-                      border: "none",
                       borderTop: idx > 0 ? "1px solid var(--border-color, #e2e8f0)" : "none",
                       background: outOfStock
                         ? "var(--bg-muted, #f8fafc)"
                         : isHighlighted
                           ? "var(--brand-soft, #eff6ff)"
                           : "transparent",
-                      color: outOfStock ? "var(--text-secondary, #94a3b8)" : "var(--text-primary)",
-                      opacity: outOfStock ? 0.65 : 1,
-                      cursor: outOfStock ? "not-allowed" : "pointer",
-                      textAlign: "left",
+                      padding: "10px 12px",
                     }}
                   >
-                    <span style={{ minWidth: 0, flex: 1 }}>
-                      <strong style={{ display: "block", fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {product.name}
-                      </strong>
-                      <small style={{ display: "block", fontSize: "12px", color: "var(--text-secondary)" }}>
-                        {product.code}
-                        {product.brand ? ` · ${product.brand}` : ""}
-                        {product.model ? ` ${product.model}` : ""}
-                        {" · "}
-                        <span style={{ fontWeight: 600 }}>
-                          {outOfStock ? "Out of stock" : `Stock: ${product.stock}`}
-                        </span>
-                      </small>
-                    </span>
-                    <span style={{ textAlign: "right", flexShrink: 0 }}>
-                      <strong style={{ display: "block", fontSize: "14px" }}>{moneyInr(product.price)}</strong>
-                      <small
-                        style={{
-                          display: "inline-block",
-                          fontSize: "11px",
-                          padding: "1px 6px",
-                          borderRadius: "999px",
-                          background: "var(--bg-muted, #f1f5f9)",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        {productGstChip(product)}
-                      </small>
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={isHighlighted}
+                      disabled={outOfStock || savingBill}
+                      onMouseEnter={() => setHighlightIndex(idx)}
+                      onClick={() => addIfInStock(product)}
+                      style={{
+                        width: "100%",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "10px",
+                        padding: 0,
+                        border: "none",
+                        background: "transparent",
+                        color: outOfStock ? "var(--text-secondary, #94a3b8)" : "var(--text-primary)",
+                        opacity: outOfStock ? 0.72 : 1,
+                        cursor: outOfStock ? "not-allowed" : "pointer",
+                        textAlign: "left",
+                      }}
+                    >
+                      <span style={{ minWidth: 0, flex: 1 }}>
+                        <strong style={{ display: "block", fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {product.name}
+                        </strong>
+                        <small style={{ display: "block", fontSize: "12px", color: "var(--text-secondary)" }}>
+                          {product.code}
+                          {product.brand ? ` · ${product.brand}` : ""}
+                          {product.model ? ` ${product.model}` : ""}
+                          {" · "}
+                          <span style={{ fontWeight: 600 }}>
+                            {outOfStock ? "Out of stock here" : `Stock: ${product.stock}`}
+                          </span>
+                        </small>
+                      </span>
+                      <span style={{ textAlign: "right", flexShrink: 0 }}>
+                        <strong style={{ display: "block", fontSize: "14px" }}>{moneyInr(product.price)}</strong>
+                        <small
+                          style={{
+                            display: "inline-block",
+                            fontSize: "11px",
+                            padding: "1px 6px",
+                            borderRadius: "999px",
+                            background: "var(--bg-muted, #f1f5f9)",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          {productGstChip(product)}
+                        </small>
+                      </span>
+                    </button>
+                    {renderOtherBranches(product)}
+                  </div>
                 );
               })
             )}
@@ -300,41 +375,55 @@ export function ProductSelectorPanel({
             {quickAddProducts.map((product) => {
               const outOfStock = product.stock <= 0;
               return (
-                <button
+                <div
                   key={product.id}
-                  type="button"
-                  disabled={outOfStock || savingBill}
-                  onClick={() => addIfInStock(product)}
                   style={{
                     padding: "10px",
                     borderRadius: "10px",
                     border: "1px solid var(--border-color, #e2e8f0)",
                     background: outOfStock ? "var(--bg-muted, #f8fafc)" : "var(--bg-card, #ffffff)",
-                    opacity: outOfStock ? 0.55 : 1,
-                    cursor: outOfStock ? "not-allowed" : "pointer",
-                    textAlign: "left",
                     display: "flex",
                     flexDirection: "column",
-                    gap: "4px",
-                    minHeight: "86px",
                     justifyContent: "space-between",
+                    gap: "6px",
+                    minHeight: "86px",
                   }}
                 >
-                  <div>
-                    <strong style={{ display: "block", fontSize: "13px", lineHeight: 1.3, color: "var(--text-primary)" }}>
-                      {product.name}
-                    </strong>
-                    <small style={{ fontSize: "11px", color: "var(--text-secondary)" }}>{product.code}</small>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px" }}>
-                    <strong style={{ fontSize: "13px", color: "var(--brand-primary, #2563eb)" }}>
-                      {moneyInr(product.price)}
-                    </strong>
-                    <small style={{ fontSize: "11px", color: outOfStock ? "#b91c1c" : "var(--text-secondary)" }}>
-                      {outOfStock ? "Out" : `${product.stock} left`}
-                    </small>
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    disabled={outOfStock || savingBill}
+                    onClick={() => addIfInStock(product)}
+                    style={{
+                      padding: 0,
+                      border: "none",
+                      background: "transparent",
+                      opacity: outOfStock ? 0.65 : 1,
+                      cursor: outOfStock ? "not-allowed" : "pointer",
+                      textAlign: "left",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "4px",
+                      justifyContent: "space-between",
+                      width: "100%",
+                    }}
+                  >
+                    <div>
+                      <strong style={{ display: "block", fontSize: "13px", lineHeight: 1.3, color: "var(--text-primary)" }}>
+                        {product.name}
+                      </strong>
+                      <small style={{ fontSize: "11px", color: "var(--text-secondary)" }}>{product.code}</small>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px", width: "100%" }}>
+                      <strong style={{ fontSize: "13px", color: "var(--brand-primary, #2563eb)" }}>
+                        {moneyInr(product.price)}
+                      </strong>
+                      <small style={{ fontSize: "11px", color: outOfStock ? "#b91c1c" : "var(--text-secondary)" }}>
+                        {outOfStock ? "Out of stock here" : `${product.stock} left`}
+                      </small>
+                    </div>
+                  </button>
+                  {renderOtherBranches(product)}
+                </div>
               );
             })}
           </div>
@@ -445,43 +534,53 @@ export function ProductSelectorPanel({
                 browsePageItems.map((product) => {
                   const outOfStock = product.stock <= 0;
                   return (
-                    <button
+                    <div
                       key={product.id}
-                      type="button"
-                      disabled={outOfStock || savingBill}
-                      onClick={() => {
-                        addIfInStock(product);
-                        setBrowseOpen(false);
-                      }}
                       style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "10px",
                         padding: "10px 12px",
                         borderRadius: "8px",
                         border: "1px solid var(--border-color, #e2e8f0)",
                         background: outOfStock ? "var(--bg-muted, #f8fafc)" : "var(--bg-card, #ffffff)",
-                        opacity: outOfStock ? 0.6 : 1,
-                        cursor: outOfStock ? "not-allowed" : "pointer",
-                        textAlign: "left",
                       }}
                     >
-                      <span style={{ minWidth: 0 }}>
-                        <strong style={{ display: "block", fontSize: "14px" }}>{product.name}</strong>
-                        <small style={{ color: "var(--text-secondary)", fontSize: "12px" }}>
-                          {product.code}
-                          {product.brand ? ` · ${product.brand}` : ""}
-                          {product.category ? ` · ${product.category}` : ""}
-                        </small>
-                      </span>
-                      <span style={{ textAlign: "right", flexShrink: 0 }}>
-                        <strong style={{ display: "block" }}>{moneyInr(product.price)}</strong>
-                        <small style={{ color: outOfStock ? "#b91c1c" : "var(--text-secondary)", fontSize: "12px" }}>
-                          {outOfStock ? "Out of stock" : `Stock: ${product.stock}`} · {productGstChip(product)}
-                        </small>
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        disabled={outOfStock || savingBill}
+                        onClick={() => {
+                          addIfInStock(product);
+                          setBrowseOpen(false);
+                        }}
+                        style={{
+                          width: "100%",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "10px",
+                          padding: 0,
+                          border: "none",
+                          background: "transparent",
+                          opacity: outOfStock ? 0.65 : 1,
+                          cursor: outOfStock ? "not-allowed" : "pointer",
+                          textAlign: "left",
+                        }}
+                      >
+                        <span style={{ minWidth: 0 }}>
+                          <strong style={{ display: "block", fontSize: "14px" }}>{product.name}</strong>
+                          <small style={{ color: "var(--text-secondary)", fontSize: "12px" }}>
+                            {product.code}
+                            {product.brand ? ` · ${product.brand}` : ""}
+                            {product.category ? ` · ${product.category}` : ""}
+                          </small>
+                        </span>
+                        <span style={{ textAlign: "right", flexShrink: 0 }}>
+                          <strong style={{ display: "block" }}>{moneyInr(product.price)}</strong>
+                          <small style={{ color: outOfStock ? "#b91c1c" : "var(--text-secondary)", fontSize: "12px" }}>
+                            {outOfStock ? "Out of stock here" : `Stock: ${product.stock}`} · {productGstChip(product)}
+                          </small>
+                        </span>
+                      </button>
+                      {renderOtherBranches(product)}
+                    </div>
                   );
                 })
               )}

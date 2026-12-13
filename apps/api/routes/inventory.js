@@ -272,20 +272,188 @@ router.get("/", async (req, res) => {
     const profile = req.profile;
     const requestedBranch = req.query.branch_id;
 
-    let branchId = requestedBranch;
-
     // Admin is restricted to the assigned branch.
     if (profile.role === "admin") {
       if (!profile.branch_id) {
         return sendError(res, { status: 403, message: "Admin branch is not assigned" });
       }
 
-      branchId = profile.branch_id;
-
       if (requestedBranch && requestedBranch !== profile.branch_id) {
         return sendError(res, { status: 403, message: "Admin can only access the assigned branch" });
       }
     }
+
+    if (profile.role === "owner" && requestedBranch === "all") {
+      const [branchesRes, productsRes, stockRes, costRpcRes, adjustmentCountRes] = await Promise.all([
+        supabaseAdmin
+          .from("branches")
+          .select("id, branch_code, branch_name")
+          .eq("is_active", true)
+          .order("branch_code"),
+        supabaseAdmin
+          .from("products")
+          .select("id, product_code, barcode, product_name, brand, model, category_id, selling_price")
+          .eq("is_active", true)
+          .order("product_name"),
+        supabaseAdmin
+          .from("branch_stock")
+          .select("branch_id, product_id, quantity, low_stock_level, updated_at"),
+        supabaseAdmin.rpc("get_latest_purchase_costs", { p_branch_id: null }),
+        supabaseAdmin
+          .from("audit_logs")
+          .select("id", { count: "exact", head: true })
+          .eq("action", "stock_adjustment"),
+      ]);
+
+      if (branchesRes.error) throw branchesRes.error;
+      if (productsRes.error) throw productsRes.error;
+      if (stockRes.error) throw stockRes.error;
+
+      const branchList = branchesRes.data || [];
+      const productList = productsRes.data || [];
+      const activeBranchIds = new Set(branchList.map((b) => b.id));
+      const stockMap = new Map();
+      for (const row of stockRes.data || []) {
+        if (!activeBranchIds.has(row.branch_id)) continue;
+        stockMap.set(`${row.branch_id}:${row.product_id}`, row);
+      }
+
+      const costMap = new Map();
+      if (!costRpcRes?.error && Array.isArray(costRpcRes?.data)) {
+        for (const row of costRpcRes.data) {
+          const priceNum = Number(row.purchase_price);
+          if (row.product_id && Number.isFinite(priceNum) && priceNum > 0 && !costMap.has(row.product_id)) {
+            costMap.set(row.product_id, priceNum);
+          }
+        }
+      }
+
+      const lowStockRows = [];
+      let totalUnits = 0;
+      let totalStockValue = 0;
+      let lowCount = 0;
+      let outCount = 0;
+
+      const inventory = productList.map((product) => {
+        const latestCost = costMap.get(product.id) ?? 0;
+        let productTotal = 0;
+        let productValue = 0;
+        let hasAnyStockRow = false;
+        let hasOut = false;
+        let hasLow = false;
+        let hasIn = false;
+
+        const branchCells = branchList.map((branch) => {
+          const item = stockMap.get(`${branch.id}:${product.id}`);
+          const hasStockRow = Boolean(item);
+          const quantity = Number(item?.quantity ?? 0);
+          const lowStockLevel = effectiveLowStockLevel(item?.low_stock_level);
+          const statusKey = classifyStockStatus(quantity, lowStockLevel, hasStockRow);
+          const statusLabel = formatStockStatusLabel(statusKey);
+
+          if (hasStockRow) {
+            hasAnyStockRow = true;
+            if (statusKey === "out_of_stock") {
+              hasOut = true;
+              outCount += 1;
+              lowStockRows.push({
+                ...product,
+                selling_price: Number(product.selling_price),
+                cost_price: Number(latestCost),
+                branch_id: branch.id,
+                branch_code: branch.branch_code,
+                branch_name: branch.branch_name,
+                quantity,
+                has_branch_stock: true,
+                low_stock_level: lowStockLevel,
+                stock_status_key: statusKey,
+                stock_status: statusLabel,
+              });
+            } else if (statusKey === "low_stock") {
+              hasLow = true;
+              lowCount += 1;
+              lowStockRows.push({
+                ...product,
+                selling_price: Number(product.selling_price),
+                cost_price: Number(latestCost),
+                branch_id: branch.id,
+                branch_code: branch.branch_code,
+                branch_name: branch.branch_name,
+                quantity,
+                has_branch_stock: true,
+                low_stock_level: lowStockLevel,
+                stock_status_key: statusKey,
+                stock_status: statusLabel,
+              });
+            } else if (statusKey === "in_stock") {
+              hasIn = true;
+            }
+          }
+
+          productTotal += quantity;
+          productValue += quantity * Number(latestCost);
+
+          return {
+            branch_id: branch.id,
+            branch_code: branch.branch_code,
+            branch_name: branch.branch_name,
+            quantity,
+            has_branch_stock: hasStockRow,
+            low_stock_level: lowStockLevel,
+            stock_status_key: statusKey,
+            stock_status: statusLabel,
+          };
+        });
+
+        totalUnits += productTotal;
+        totalStockValue += productValue;
+
+        const worstStatusKey = !hasAnyStockRow
+          ? "not_stocked"
+          : hasOut
+            ? "out_of_stock"
+            : hasLow
+              ? "low_stock"
+              : hasIn
+                ? "in_stock"
+                : "not_stocked";
+
+        return {
+          ...product,
+          selling_price: Number(product.selling_price),
+          cost_price: Number(latestCost),
+          quantity: productTotal,
+          total_quantity: productTotal,
+          total_stock_value: Math.round(productValue * 100) / 100,
+          has_branch_stock: hasAnyStockRow,
+          low_stock_level: effectiveLowStockLevel(null),
+          stock_status_key: worstStatusKey,
+          stock_status: formatStockStatusLabel(worstStatusKey),
+          branches: branchCells,
+        };
+      });
+
+      return sendSuccess(res, {
+        message: "OK",
+        data: {
+          all_branches: true,
+          branch: null,
+          branches: branchList,
+          inventory,
+          low_stock_rows: lowStockRows,
+          summary: {
+            total_products: inventory.length,
+            total_units: totalUnits,
+            total_stock_value: Math.round(totalStockValue * 100) / 100,
+            low_stock_products: lowCount,
+            out_of_stock_products: outCount,
+            adjustment_history_count: Number(adjustmentCountRes?.count ?? 0),
+          },
+        },
+      });
+    }
+
+    let branchId = profile.role === "admin" ? profile.branch_id : requestedBranch;
 
     let branches = null;
     let core = null;
@@ -882,6 +1050,84 @@ router.post("/transfer/:transferId/cancel", async (req, res) => {
   }
 });
 
+// POST: Approve a stock transfer request (owner or source branch admin)
+router.post("/transfer/:transferId/approve", async (req, res) => {
+  try {
+    const { transferId } = req.params;
+    if (!isUuid(transferId)) {
+      return sendError(res, { status: 400, message: "Valid transfer ID is required" });
+    }
+
+    const { data, error } = await supabaseAdmin.rpc("approve_stock_transfer_request", {
+      p_user_id: req.user.id,
+      p_transfer_id: transferId,
+    });
+
+    if (error) {
+      return sendError(res, {
+        status: 400,
+        message: safeBusinessErrorMessage(error, "Unable to approve stock transfer request"),
+        logLabel: "Approve transfer error:",
+        error,
+      });
+    }
+
+    return sendSuccess(res, {
+      message: "Stock transfer request approved and stock moved",
+      data: { transfer: data },
+    });
+  } catch (error) {
+    return sendError(res, {
+      status: 500,
+      message: "Unable to approve stock transfer request",
+      logLabel: "Approve transfer error:",
+      error,
+    });
+  }
+});
+
+// POST: Reject a stock transfer request (owner or involved branch admin)
+router.post("/transfer/:transferId/reject", async (req, res) => {
+  try {
+    const { transferId } = req.params;
+    if (!isUuid(transferId)) {
+      return sendError(res, { status: 400, message: "Valid transfer ID is required" });
+    }
+
+    const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+    if (reason.length > 500) {
+      return sendError(res, { status: 400, message: "Reason cannot exceed 500 characters" });
+    }
+
+    const { data, error } = await supabaseAdmin.rpc("reject_stock_transfer_request", {
+      p_user_id: req.user.id,
+      p_transfer_id: transferId,
+      p_reason: reason || null,
+    });
+
+    if (error) {
+      return sendError(res, {
+        status: 400,
+        message: safeBusinessErrorMessage(error, "Unable to reject stock transfer request"),
+        logLabel: "Reject transfer error:",
+        error,
+      });
+    }
+
+    return sendSuccess(res, {
+      message: "Stock transfer request rejected",
+      data: { transfer: data },
+    });
+  } catch (error) {
+    return sendError(res, {
+      status: 500,
+      message: "Unable to reject stock transfer request",
+      logLabel: "Reject transfer error:",
+      error,
+    });
+  }
+});
+
 // GET: List the latest 200 stock transfers (read-only).
 // Admin sees only transfers connected to the assigned branch.
 router.get("/transfers", async (req, res) => {
@@ -895,10 +1141,15 @@ router.get("/transfers", async (req, res) => {
         from_branch_id,
         to_branch_id,
         status,
+        requested_by,
+        requested_at,
         initiated_by,
         received_by,
+        rejected_by,
         initiated_at,
         received_at,
+        rejected_at,
+        rejection_reason,
         notes
       `)
       .order("initiated_at", { ascending: false })
@@ -959,7 +1210,7 @@ router.get("/transfers", async (req, res) => {
     const actorIds = [
       ...new Set(
         transferList
-          .flatMap((t) => [t.initiated_by, t.received_by])
+          .flatMap((t) => [t.requested_by, t.initiated_by, t.received_by, t.rejected_by])
           .filter(Boolean)
       ),
     ];
@@ -997,13 +1248,21 @@ router.get("/transfers", async (req, res) => {
       products.map((product) => [product.id, product])
     );
 
-    const result = transferList.map((transfer) => {
+    const sortedTransfers = [...transferList].sort((a, b) => {
+      const ta = new Date(a.requested_at || a.initiated_at || 0).getTime();
+      const tb = new Date(b.requested_at || b.initiated_at || 0).getTime();
+      return tb - ta;
+    });
+
+    const result = sortedTransfers.map((transfer) => {
       const enriched = {
         ...transfer,
         from_branch: branchMap.get(transfer.from_branch_id) || null,
         to_branch: branchMap.get(transfer.to_branch_id) || null,
+        requested_by_name: transfer.requested_by ? actorMap.get(transfer.requested_by) || null : null,
         initiated_by_name: transfer.initiated_by ? actorMap.get(transfer.initiated_by) || null : null,
         received_by_name: transfer.received_by ? actorMap.get(transfer.received_by) || null : null,
+        rejected_by_name: transfer.rejected_by ? actorMap.get(transfer.rejected_by) || null : null,
         items: (items || [])
           .filter((item) => item.transfer_id === transfer.id)
           .map((item) => ({

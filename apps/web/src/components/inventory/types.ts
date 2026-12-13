@@ -4,6 +4,17 @@ export type Branch = {
   branch_name: string;
 };
 
+export type InventoryBranchCell = {
+  branch_id: string;
+  branch_code: string;
+  branch_name: string;
+  quantity: number;
+  has_branch_stock: boolean;
+  low_stock_level: number;
+  stock_status_key: "in_stock" | "low_stock" | "out_of_stock" | "not_stocked";
+  stock_status: string;
+};
+
 export type InventoryItem = {
   id: string;
   product_code: string;
@@ -12,18 +23,28 @@ export type InventoryItem = {
   brand: string | null;
   model: string | null;
   selling_price: number;
+  cost_price?: number;
   quantity: number;
+  total_quantity?: number;
+  total_stock_value?: number;
   low_stock_level: number;
   stock_status: string;
-  stock_status_key?: "in_stock" | "low_stock" | "out_of_stock" | "never_stocked";
+  stock_status_key?: "in_stock" | "low_stock" | "out_of_stock" | "never_stocked" | "not_stocked";
   has_branch_stock?: boolean;
-  updated_at: string | null;
+  updated_at?: string | null;
+  branches?: InventoryBranchCell[];
+  branch_id?: string;
+  branch_code?: string;
+  branch_name?: string;
 };
 
 export type InventoryResponse = {
   success?: boolean;
-  branch: Branch;
+  all_branches?: boolean;
+  branch: Branch | null;
+  branches?: Branch[];
   inventory: InventoryItem[];
+  low_stock_rows?: InventoryItem[];
   summary: {
     total_products: number;
     total_units: number;
@@ -61,10 +82,15 @@ export type StockTransfer = {
   id: string;
   transfer_number: string;
   status: string;
-  initiated_at: string;
+  requested_at?: string | null;
+  initiated_at: string | null;
   received_at: string | null;
+  rejected_at?: string | null;
+  rejection_reason?: string | null;
+  requested_by_name?: string | null;
   initiated_by_name?: string | null;
   received_by_name?: string | null;
+  rejected_by_name?: string | null;
   notes: string | null;
   from_branch: Branch | null;
   to_branch: Branch | null;

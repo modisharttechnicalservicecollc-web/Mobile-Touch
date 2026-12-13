@@ -3,8 +3,15 @@ const router = express.Router();
 const supabaseAdmin = require("../supabase");
 const { getNativePool } = require("../nativeSessions");
 const { authenticate } = require("../middleware/authMiddleware");
-const { sendSuccess, sendError } = require("../utils/apiResponse");
+const { sendSuccess, sendError, safeBusinessErrorMessage } = require("../utils/apiResponse");
 const { signProductPhotoMap } = require("../utils/productPhotos");
+
+function isUuid(value) {
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+  );
+}
 
 async function loadNativeCatalog(profile, requestedBranchId) {
   if (profile.role !== "owner" && !profile.branch_id) {
@@ -109,9 +116,19 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
       }
     }
 
-    const { data: branches, error: branchesError } = await branchesQuery;
+    const [{ data: branches, error: branchesError }, { data: allActiveBranches, error: allBranchesError }] =
+      await Promise.all([
+        branchesQuery,
+        supabaseAdmin
+          .from("branches")
+          .select("id, branch_code, branch_name")
+          .eq("is_active", true)
+          .order("branch_code"),
+      ]);
     if (branchesError) throw branchesError;
+    if (allBranchesError) throw allBranchesError;
     const branchList = branches || [];
+    const allBranchList = allActiveBranches || branchList;
     const requestedBranchId = profile.role === "owner" ? req.query.branch_id : profile.branch_id;
     const selectedBranchId = requestedBranchId || branchList[0]?.id;
     const selectedBranch = branchList.find((branch) => branch.id === selectedBranchId);
@@ -134,7 +151,7 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
       supabaseAdmin
         .from("branch_stock")
         .select("branch_id, product_id, quantity")
-        .in("branch_id", branchList.map((branch) => branch.id)),
+        .in("branch_id", allBranchList.map((branch) => branch.id)),
       (async () => {
         let br = await supabaseAdmin
           .from("branches")
@@ -164,6 +181,24 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
 
     const categoryNames = new Map((categoriesResult.data || []).map((item) => [item.id, item.category_name]));
     const selectedStock = new Map((selectedStockResult.data || []).map((item) => [item.product_id, Number(item.quantity || 0)]));
+    const branchInfoMap = new Map(
+      allBranchList.map((b) => [b.id, { branch_id: b.id, branch_code: b.branch_code, branch_name: b.branch_name }])
+    );
+    const otherAvailabilityMap = new Map();
+    for (const row of allStockResult.data || []) {
+      const qty = Number(row.quantity || 0);
+      if (qty <= 0 || row.branch_id === selectedBranchId) continue;
+      const bInfo = branchInfoMap.get(row.branch_id);
+      if (!bInfo) continue;
+      const list = otherAvailabilityMap.get(row.product_id) || [];
+      list.push({
+        branch_id: bInfo.branch_id,
+        branch_code: bInfo.branch_code,
+        branch_name: bInfo.branch_name,
+        quantity: qty,
+      });
+      otherAvailabilityMap.set(row.product_id, list);
+    }
     const photoUrls = await signProductPhotoMap(
       supabaseAdmin,
       (productsResult.data || []).map((p) => p.photo_path)
@@ -182,6 +217,9 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
       gst_rate: Number(item.gst_rate ?? 18),
       price_includes_gst: item.price_includes_gst !== false,
       stock: selectedStock.get(item.id) || 0,
+      other_branches: (otherAvailabilityMap.get(item.id) || []).sort((a, b) =>
+        a.branch_code.localeCompare(b.branch_code)
+      ),
     }));
 
     const topSalesQty = new Map();
@@ -231,5 +269,92 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
     });
   }
 });
+
+// POST: Request a stock transfer from another branch while billing
+// Owner: can request for any active destination branch
+// Admin / Staff: can only request for their own assigned branch
+router.post(
+  "/transfer-request",
+  authenticate({ roles: ["owner", "admin", "staff"], allowNative: true }),
+  async (req, res) => {
+    try {
+      const profile = req.profile;
+      const { from_branch_id, to_branch_id, product_id, quantity, notes } = req.body || {};
+
+      if (!isUuid(from_branch_id) || !isUuid(to_branch_id) || !isUuid(product_id)) {
+        return sendError(res, {
+          status: 400,
+          message: "Valid source branch, destination branch, and product are required.",
+        });
+      }
+
+      if (from_branch_id === to_branch_id) {
+        return sendError(res, {
+          status: 400,
+          message: "Source and destination branches must be different.",
+        });
+      }
+
+      if (profile.role !== "owner") {
+        if (!profile.branch_id) {
+          return sendError(res, { status: 403, message: "No branch is assigned to this account." });
+        }
+        if (to_branch_id !== profile.branch_id) {
+          return sendError(res, {
+            status: 403,
+            message: "You can only request stock for your assigned branch.",
+          });
+        }
+      }
+
+      const qty = Number(quantity);
+      if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 10000) {
+        return sendError(res, {
+          status: 400,
+          message: "Quantity must be a positive whole number.",
+        });
+      }
+
+      const cleanNotes = typeof notes === "string" ? notes.trim() : "";
+      if (cleanNotes.length > 500) {
+        return sendError(res, {
+          status: 400,
+          message: "Notes cannot exceed 500 characters.",
+        });
+      }
+
+      const { data, error } = await supabaseAdmin.rpc("request_stock_transfer", {
+        p_user_id: req.user.id,
+        p_from_branch_id: from_branch_id,
+        p_to_branch_id: to_branch_id,
+        p_product_id: product_id,
+        p_quantity: qty,
+        p_notes: cleanNotes || null,
+      });
+
+      if (error) {
+        return sendError(res, {
+          status: 400,
+          message: safeBusinessErrorMessage(error, "Unable to submit stock transfer request."),
+          logLabel: "Transfer request error:",
+          error,
+        });
+      }
+
+      return sendSuccess(res, {
+        status: 201,
+        message: "Stock transfer request submitted.",
+        data: { transfer: data },
+      });
+    } catch (error) {
+      return sendError(res, {
+        status: 500,
+        message: "Unable to submit stock transfer request.",
+        logLabel: "Transfer request error:",
+        error,
+      });
+    }
+  }
+);
 
 module.exports = router;

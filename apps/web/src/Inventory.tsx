@@ -15,7 +15,12 @@ import {
 } from "./components/ui/DesignSystem";
 import { useRememberedTab } from "./components/ui/useRememberedTab";
 import "./Modules.css";
-import { downloadStockTemplate, parseStockUpload, type StockUploadRow } from "./stockExcel";
+import {
+  downloadAllBranchesStockExcel,
+  downloadStockTemplate,
+  parseStockUpload,
+  type StockUploadRow,
+} from "./stockExcel";
 import { BulkStockSection } from "./components/inventory/BulkStockSection";
 import { StockAdjustmentModal } from "./components/inventory/StockAdjustmentModal";
 import { StockTransferModal } from "./components/inventory/StockTransferModal";
@@ -52,11 +57,19 @@ function Inventory({
   );
 
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
+  const [adjustmentBranchId, setAdjustmentBranchId] = useState("");
   const [adjustmentType, setAdjustmentType] = useState<"add" | "remove">("add");
   const [adjustmentQuantity, setAdjustmentQuantity] = useState("1");
   const [adjustmentReason, setAdjustmentReason] = useState("");
   const [adjustmentSaving, setAdjustmentSaving] = useState(false);
   const [adjustmentMessage, setAdjustmentMessage] = useState("");
+  const [branchPrompt, setBranchPrompt] = useState<
+    | null
+    | { kind: "transfer" }
+    | { kind: "bulk" }
+    | { kind: "adjust"; item: InventoryItem }
+  >(null);
+  const [branchPromptValue, setBranchPromptValue] = useState("");
   const [bulkRows, setBulkRows] = useState<StockUploadRow[]>([]);
   const [bulkPreview, setBulkPreview] = useState<BulkStockPreviewRow[]>([]);
   const [bulkFileName, setBulkFileName] = useState("");
@@ -138,9 +151,13 @@ function Inventory({
       setAdjustmentHistoryLoading(true);
       setAdjustmentHistoryError("");
 
-      const query = new URLSearchParams({ branch_id: branchId });
+      const query = new URLSearchParams();
+      if (branchId !== "all") {
+        query.set("branch_id", branchId);
+      }
+      const qs = query.toString();
       const result = await apiFetch<{ adjustments?: StockAdjustmentAudit[] }>(
-        `/api/inventory/adjustments?${query.toString()}`
+        `/api/inventory/adjustments${qs ? `?${qs}` : ""}`
       );
       setAdjustmentHistory(result.adjustments || []);
     } catch (err) {
@@ -158,12 +175,16 @@ function Inventory({
     async function initializeInventory() {
       try {
         await Promise.resolve();
+        const isOwner = selectedBranchId !== undefined;
         const cachedBranches = getCached<Branch[]>("inventory:branches");
         if (cachedBranches && cachedBranches.length > 0) {
           setBranches(cachedBranches);
-          const firstCachedId = cachedBranches[0].id;
-          setSelectedBranch(firstCachedId);
-          const cachedInv = getCached<InventoryResponse>(`inventory:branch:${firstCachedId}`);
+          const initialCachedId =
+            isOwner && selectedBranchId === ""
+              ? "all"
+              : selectedBranchId || cachedBranches[0].id;
+          setSelectedBranch(initialCachedId);
+          const cachedInv = getCached<InventoryResponse>(`inventory:branch:${initialCachedId}`);
           if (cachedInv) {
             setData(cachedInv);
             setLoading(false);
@@ -185,7 +206,10 @@ function Inventory({
           throw new Error("No active or permitted branch available");
         }
 
-        const initialBranchId = resolveSingleBranchId(availableBranches, selectedBranchId);
+        const initialBranchId =
+          isOwner && selectedBranchId === ""
+            ? "all"
+            : resolveSingleBranchId(availableBranches, selectedBranchId);
         setSelectedBranch(initialBranchId);
 
         await loadInventory(initialBranchId);
@@ -202,16 +226,17 @@ function Inventory({
   }, [loadInventory]);
 
   useEffect(() => {
-    if (!selectedBranchId || branches.length === 0) return;
+    if (selectedBranchId === undefined || branches.length === 0) return;
+    const targetBranch = selectedBranchId === "" ? "all" : selectedBranchId;
     if (
-      branches.some((b) => b.id === selectedBranchId) &&
-      selectedBranchId !== selectedBranch
+      (targetBranch === "all" || branches.some((b) => b.id === targetBranch)) &&
+      targetBranch !== selectedBranch
     ) {
       const timer = window.setTimeout(() => {
-        setSelectedBranch(selectedBranchId);
+        setSelectedBranch(targetBranch);
         setSelectedItem(null);
         setShowTransferForm(false);
-        void loadInventory(selectedBranchId);
+        void loadInventory(targetBranch);
       }, 0);
       return () => window.clearTimeout(timer);
     }
@@ -231,7 +256,7 @@ function Inventory({
 
   function handleBranchChange(branchId: string) {
     setSelectedBranch(branchId);
-    onSelectBranchId?.(branchId);
+    onSelectBranchId?.(branchId === "all" ? "" : branchId);
     setSelectedItem(null);
     setShowTransferForm(false);
     setBulkRows([]);
@@ -243,6 +268,11 @@ function Inventory({
 
   function downloadTemplate() {
     if (!data) return;
+    if (data.all_branches) {
+      downloadAllBranchesStockExcel(data.branches || branches, filteredItems);
+      return;
+    }
+    if (!data.branch) return;
     downloadStockTemplate(data.branch.branch_code, data.inventory.map((item) => ({
       product_code: item.product_code,
       barcode: item.barcode,
@@ -286,7 +316,7 @@ function Inventory({
   async function confirmBulkStockUpdate() {
     if (!selectedBranch || bulkRows.length === 0 || bulkBusy) return;
     const totalUnits = bulkPreview.reduce((total, row) => total + row.quantity_to_add, 0);
-    const branchName = data?.branch.branch_name || "selected branch";
+    const branchName = data?.branch?.branch_name || "selected branch";
     const confirmed = window.confirm(
       `Add stock for ${bulkRows.length} products at ${branchName}?\n\nTotal units to add: ${totalUnits}\n\nExisting stock will be kept and increased. Each product will receive an audit record.`
     );
@@ -316,7 +346,14 @@ function Inventory({
     }
   }
 
-  function openAdjustment(item: InventoryItem) {
+  function openAdjustment(item: InventoryItem, branchIdOverride?: string) {
+    if (selectedBranch === "all" && !branchIdOverride && !item.branch_id) {
+      setBranchPromptValue(branches[0]?.id || "");
+      setBranchPrompt({ kind: "adjust", item });
+      return;
+    }
+    const targetBranchId = branchIdOverride || item.branch_id || selectedBranch;
+    setAdjustmentBranchId(targetBranchId);
     setSelectedItem(item);
     setAdjustmentType("add");
     setAdjustmentQuantity("1");
@@ -327,11 +364,13 @@ function Inventory({
   function closeAdjustment() {
     if (adjustmentSaving) return;
     setSelectedItem(null);
+    setAdjustmentBranchId("");
     setAdjustmentMessage("");
   }
 
   async function submitAdjustment() {
-    if (!selectedItem || !selectedBranch) {
+    const effectiveBranchId = adjustmentBranchId || (selectedBranch !== "all" ? selectedBranch : "");
+    if (!selectedItem || !effectiveBranchId) {
       setAdjustmentMessage("Please select a product and branch.");
       return;
     }
@@ -374,7 +413,7 @@ function Inventory({
       await apiFetch("/api/inventory/adjust", {
         method: "POST",
         body: JSON.stringify({
-          branch_id: selectedBranch,
+          branch_id: effectiveBranchId,
           product_id: selectedItem.id,
           adjustment_type: adjustmentType,
           quantity,
@@ -391,6 +430,7 @@ function Inventory({
         loadAdjustmentHistory(selectedBranch),
       ]);
       setSelectedItem(null);
+      setAdjustmentBranchId("");
     } catch (err) {
       setAdjustmentMessage(
         err instanceof Error ? err.message : "Stock adjustment failed."
@@ -402,6 +442,11 @@ function Inventory({
 
   // Open Stock Transfer form
   function openTransferForm() {
+    if (selectedBranch === "all") {
+      setBranchPromptValue(branches[0]?.id || "");
+      setBranchPrompt({ kind: "transfer" });
+      return;
+    }
     setSelectedItem(null);
     setTransferProductId("");
     setTransferDestination("");
@@ -468,7 +513,7 @@ function Inventory({
     );
 
     const confirmed = window.confirm(
-      `Confirm stock transfer?\n\nProduct: ${product.product_name}\nProduct Code: ${product.product_code}\nFrom: ${data?.branch.branch_name || selectedBranch}\nTo: ${destination?.branch_name || transferDestination}\nQuantity: ${quantity}\n\nThis will deduct stock from the source branch and create a pending transfer.`
+      `Confirm stock transfer?\n\nProduct: ${product.product_name}\nProduct Code: ${product.product_code}\nFrom: ${data?.branch?.branch_name || selectedBranch}\nTo: ${destination?.branch_name || transferDestination}\nQuantity: ${quantity}\n\nThis will deduct stock from the source branch and create a pending transfer.`
     );
 
     if (!confirmed) return;
@@ -594,7 +639,68 @@ function Inventory({
     }
   }
 
-  const filteredItems = (data?.inventory || []).filter((item) => {
+  async function approveTransferRequest(transfer: StockTransfer) {
+    const productSummary = transfer.items
+      .map((item) => `${item.product?.product_name || "Product"} × ${item.quantity}`)
+      .join(", ");
+    const confirmed = window.confirm(
+      `Approve stock request ${transfer.transfer_number}?\n\nFrom: ${transfer.from_branch?.branch_name}\nTo: ${transfer.to_branch?.branch_name}\nItems: ${productSummary}\n\nStock will be moved immediately.`
+    );
+    if (!confirmed) return;
+
+    try {
+      setTransferActionId(transfer.id);
+      setTransferMessage("");
+      await apiFetch(`/api/inventory/transfer/${transfer.id}/approve`, { method: "POST" });
+      setTransferMessage("Stock transfer request approved and stock moved.");
+      invalidateCache("products");
+      invalidateCache("inventory");
+      invalidateCache("dashboard");
+      await Promise.all([
+        loadTransfers(),
+        selectedBranch ? loadInventory(selectedBranch) : Promise.resolve(),
+      ]);
+    } catch (err) {
+      setTransferMessage(err instanceof Error ? err.message : "Unable to approve request.");
+    } finally {
+      setTransferActionId("");
+    }
+  }
+
+  async function rejectTransferRequest(transfer: StockTransfer) {
+    const reason = window.prompt(
+      `Optional reason for rejecting ${transfer.transfer_number}:`,
+      ""
+    );
+    if (reason === null) return;
+    const trimmedReason = reason.trim();
+    if (trimmedReason.length > 500) {
+      setTransferMessage("Rejection reason cannot exceed 500 characters.");
+      return;
+    }
+
+    try {
+      setTransferActionId(transfer.id);
+      setTransferMessage("");
+      await apiFetch(`/api/inventory/transfer/${transfer.id}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ reason: trimmedReason || undefined }),
+      });
+      setTransferMessage("Stock transfer request rejected.");
+      await loadTransfers();
+    } catch (err) {
+      setTransferMessage(err instanceof Error ? err.message : "Unable to reject request.");
+    } finally {
+      setTransferActionId("");
+    }
+  }
+
+  const baseInventorySource =
+    data?.all_branches && activeTab === "low_stock"
+      ? data.low_stock_rows || []
+      : data?.inventory || [];
+
+  const filteredItems = baseInventorySource.filter((item) => {
     const forceLowStock = activeTab === "low_stock" || lowStockOnly;
     if (
       forceLowStock &&
@@ -611,7 +717,9 @@ function Inventory({
       item.product_code.toLowerCase().includes(term) ||
       (item.barcode || "").toLowerCase().includes(term) ||
       (item.brand || "").toLowerCase().includes(term) ||
-      (item.model || "").toLowerCase().includes(term)
+      (item.model || "").toLowerCase().includes(term) ||
+      (item.branch_name || "").toLowerCase().includes(term) ||
+      (item.branch_code || "").toLowerCase().includes(term)
     );
   });
 
@@ -672,7 +780,11 @@ function Inventory({
         title="Inventory & Stock"
         subtitle={
           data
-            ? `${data.branch.branch_name} (${data.branch.branch_code})`
+            ? data.all_branches
+              ? `All Branches (${(data.branches || branches).length} active)`
+              : data.branch
+                ? `${data.branch.branch_name} (${data.branch.branch_code})`
+                : "Branch-wise stock overview"
             : "Branch-wise stock overview"
         }
         secondaryActions={
@@ -687,12 +799,26 @@ function Inventory({
               {branches.length === 0 && (
                 <option value="">No branches available</option>
               )}
+              {selectedBranchId !== undefined && branches.length > 0 && (
+                <option value="all">All Branches</option>
+              )}
               {branches.map((branch) => (
                 <option key={branch.id} value={branch.id}>
                   {branch.branch_name} ({branch.branch_code})
                 </option>
               ))}
             </select>
+
+            {data?.all_branches && (
+              <button
+                type="button"
+                className="module-secondary"
+                onClick={downloadTemplate}
+                disabled={loading || filteredItems.length === 0}
+              >
+                Export Excel
+              </button>
+            )}
 
             <button
               type="button"
@@ -828,7 +954,10 @@ function Inventory({
                 key: "transfers",
                 label: "Transfers",
                 count: transfers.filter(
-                  (t) => t.status === "in_transit" || t.status === "pending"
+                  (t) =>
+                    t.status === "requested" ||
+                    t.status === "in_transit" ||
+                    t.status === "pending"
                 ).length,
               },
               {
@@ -846,7 +975,7 @@ function Inventory({
           {/* Stock Transfer Form */}
           <StockTransferModal
             show={showTransferForm}
-            sourceBranch={data.branch}
+            sourceBranch={data.branch || branches.find((b) => b.id === selectedBranch) || branches[0]}
             selectedBranch={selectedBranch}
             destinationBranches={destinationBranches}
             inventory={data.inventory || []}
@@ -865,25 +994,58 @@ function Inventory({
             onClose={closeTransferForm}
           />
 
-          {activeTab === "bulk" && (
-            <BulkStockSection
-              hasInventoryData={Boolean(data)}
-              selectedBranch={selectedBranch}
-              bulkBusy={bulkBusy}
-              bulkFileName={bulkFileName}
-              bulkMessage={bulkMessage}
-              bulkPreview={bulkPreview}
-              onDownloadTemplate={downloadTemplate}
-              onSelectFile={(file) => void previewStockFile(file)}
-              onClearPreview={() => {
-                setBulkRows([]);
-                setBulkPreview([]);
-                setBulkFileName("");
-                setBulkMessage("Upload cancelled. No stock has changed.");
-              }}
-              onConfirmUpdate={() => void confirmBulkStockUpdate()}
-            />
-          )}
+          {activeTab === "bulk" &&
+            (selectedBranch === "all" ? (
+              <div
+                style={{
+                  marginTop: "16px",
+                  padding: "20px",
+                  borderRadius: "10px",
+                  border: "1px solid var(--border-color)",
+                  background: "var(--bg-surface)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: "12px",
+                }}
+              >
+                <div>
+                  <strong>Which branch?</strong>
+                  <p style={{ margin: "4px 0 0", color: "var(--text-secondary)", fontSize: "13px" }}>
+                    Select a single branch to download its Excel stock template or upload a bulk update.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="module-primary"
+                  onClick={() => {
+                    setBranchPromptValue(branches[0]?.id || "");
+                    setBranchPrompt({ kind: "bulk" });
+                  }}
+                >
+                  Choose Branch
+                </button>
+              </div>
+            ) : (
+              <BulkStockSection
+                hasInventoryData={Boolean(data)}
+                selectedBranch={selectedBranch}
+                bulkBusy={bulkBusy}
+                bulkFileName={bulkFileName}
+                bulkMessage={bulkMessage}
+                bulkPreview={bulkPreview}
+                onDownloadTemplate={downloadTemplate}
+                onSelectFile={(file) => void previewStockFile(file)}
+                onClearPreview={() => {
+                  setBulkRows([]);
+                  setBulkPreview([]);
+                  setBulkFileName("");
+                  setBulkMessage("Upload cancelled. No stock has changed.");
+                }}
+                onConfirmUpdate={() => void confirmBulkStockUpdate()}
+              />
+            ))}
 
           <StockAdjustmentModal
             selectedItem={selectedItem}
@@ -922,7 +1084,9 @@ function Inventory({
                     <strong>Low Stock Alert:</strong>{" "}
                     {data.summary.out_of_stock_products} out of stock and{" "}
                     {data.summary.low_stock_products} low stock in{" "}
-                    {data.branch.branch_name}.
+                    {data.all_branches
+                      ? "all branches"
+                      : data.branch?.branch_name || "selected branch"}.
                   </span>
                   <button
                     type="button"
@@ -1025,88 +1189,258 @@ function Inventory({
                     }}
                   >
                     <thead>
-                      <tr style={{ background: "var(--bg-muted)", textAlign: "left" }}>
-                        {[
-                          "Product",
-                          "Product Code",
-                          "Barcode",
-                          "Brand / Model",
-                          "Selling Price",
-                          "Quantity",
-                          "Low Stock At",
-                          "Status",
-                          "Action",
-                        ].map((heading) => (
-                          <th
-                            key={heading}
-                            style={{ padding: "12px", whiteSpace: "nowrap" }}
-                          >
-                            {heading}
-                          </th>
-                        ))}
-                      </tr>
+                      {data.all_branches && activeTab === "stock" ? (
+                        <tr style={{ background: "var(--bg-muted)", textAlign: "left" }}>
+                          <th style={{ padding: "12px", whiteSpace: "nowrap" }}>Product</th>
+                          <th style={{ padding: "12px", whiteSpace: "nowrap" }}>Code</th>
+                          {(data.branches || branches).map((b) => (
+                            <th key={b.id} style={{ padding: "12px", whiteSpace: "nowrap" }}>
+                              {b.branch_code}
+                            </th>
+                          ))}
+                          <th style={{ padding: "12px", whiteSpace: "nowrap" }}>Total</th>
+                          <th style={{ padding: "12px", whiteSpace: "nowrap" }}>Status</th>
+                          <th style={{ padding: "12px", whiteSpace: "nowrap" }}>Action</th>
+                        </tr>
+                      ) : data.all_branches && activeTab === "low_stock" ? (
+                        <tr style={{ background: "var(--bg-muted)", textAlign: "left" }}>
+                          {[
+                            "Branch",
+                            "Product",
+                            "Code",
+                            "Quantity",
+                            "Low Stock At",
+                            "Status",
+                            "Action",
+                          ].map((heading) => (
+                            <th
+                              key={heading}
+                              style={{ padding: "12px", whiteSpace: "nowrap" }}
+                            >
+                              {heading}
+                            </th>
+                          ))}
+                        </tr>
+                      ) : (
+                        <tr style={{ background: "var(--bg-muted)", textAlign: "left" }}>
+                          {[
+                            "Product",
+                            "Product Code",
+                            "Barcode",
+                            "Brand / Model",
+                            "Selling Price",
+                            "Quantity",
+                            "Low Stock At",
+                            "Status",
+                            "Action",
+                          ].map((heading) => (
+                            <th
+                              key={heading}
+                              style={{ padding: "12px", whiteSpace: "nowrap" }}
+                            >
+                              {heading}
+                            </th>
+                          ))}
+                        </tr>
+                      )}
                     </thead>
 
                     <tbody>
-                      {filteredItems.map((item) => (
-                        <tr key={item.id} style={{ borderTop: "1px solid var(--border-color)" }}>
-                          <td data-label="Product" style={{ padding: "12px" }}>
-                            <strong>{item.product_name}</strong>
-                          </td>
-                          <td data-label="Code" style={{ padding: "12px" }}>
-                            {item.product_code}
-                          </td>
-                          <td data-label="Barcode" style={{ padding: "12px" }}>
-                            {item.barcode || "-"}
-                          </td>
-                          <td data-label="Brand / Model" style={{ padding: "12px" }}>
-                            {[item.brand, item.model].filter(Boolean).join(" / ") || "-"}
-                          </td>
-                          <td data-label="Selling Price" style={{ padding: "12px" }}>
-                            {money(item.selling_price)}
-                          </td>
-                          <td data-label="Quantity" style={{ padding: "12px" }}>
-                            <strong>{item.quantity}</strong>
-                          </td>
-                          <td data-label="Low Stock At" style={{ padding: "12px" }}>
-                            {item.low_stock_level}
-                          </td>
-                          <td data-label="Status" style={{ padding: "12px" }}>
-                            <StatusBadge
-                              variant={
-                                item.stock_status === "In stock"
-                                  ? "success"
-                                  : item.stock_status === "Low stock"
-                                    ? "warning"
-                                    : item.stock_status === "Out of stock"
-                                      ? "danger"
-                                      : "neutral"
-                              }
-                            >
-                              {item.stock_status}
-                            </StatusBadge>
-                          </td>
-                          <td data-label="Action" style={{ padding: "12px" }}>
-                            <button
-                              type="button"
-                              onClick={() => openAdjustment(item)}
-                              disabled={adjustmentSaving || transferSaving}
-                              style={{
-                                padding: "8px 11px",
-                                border: "1px solid var(--border-color)",
-                                borderRadius: "7px",
-                                background: "var(--bg-surface)",
-                                color: "var(--text-primary)",
-                                cursor: "pointer",
-                                whiteSpace: "nowrap",
-                                fontWeight: 600,
-                              }}
-                            >
-                              Adjust Stock
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                      {data.all_branches && activeTab === "stock"
+                        ? filteredItems.map((item) => {
+                            const branchCols = data.branches || branches;
+                            const cellMap = new Map(
+                              (item.branches || []).map((c) => [c.branch_id, c])
+                            );
+                            return (
+                              <tr key={item.id} style={{ borderTop: "1px solid var(--border-color)" }}>
+                                <td data-label="Product" style={{ padding: "12px" }}>
+                                  <strong>{item.product_name}</strong>
+                                </td>
+                                <td data-label="Code" style={{ padding: "12px" }}>
+                                  {item.product_code}
+                                </td>
+                                {branchCols.map((b) => {
+                                  const cell = cellMap.get(b.id);
+                                  const qty = cell?.quantity ?? 0;
+                                  const statusKey = cell?.stock_status_key || "not_stocked";
+                                  const highlightBg =
+                                    statusKey === "out_of_stock"
+                                      ? "rgba(220, 38, 38, 0.12)"
+                                      : statusKey === "low_stock"
+                                        ? "rgba(217, 119, 6, 0.14)"
+                                        : "transparent";
+                                  const highlightColor =
+                                    statusKey === "out_of_stock"
+                                      ? "#dc2626"
+                                      : statusKey === "low_stock"
+                                        ? "#b45309"
+                                        : "inherit";
+                                  return (
+                                    <td
+                                      key={b.id}
+                                      data-label={b.branch_code}
+                                      style={{
+                                        padding: "12px",
+                                        background: highlightBg,
+                                        color: highlightColor,
+                                        fontWeight: statusKey === "out_of_stock" || statusKey === "low_stock" ? 700 : 500,
+                                      }}
+                                    >
+                                      {cell?.has_branch_stock ? qty : "—"}
+                                    </td>
+                                  );
+                                })}
+                                <td data-label="Total" style={{ padding: "12px" }}>
+                                  <strong>{item.total_quantity ?? item.quantity}</strong>
+                                </td>
+                                <td data-label="Status" style={{ padding: "12px" }}>
+                                  <StatusBadge
+                                    variant={
+                                      item.stock_status === "In stock"
+                                        ? "success"
+                                        : item.stock_status === "Low stock"
+                                          ? "warning"
+                                          : item.stock_status === "Out of stock"
+                                            ? "danger"
+                                            : "neutral"
+                                    }
+                                  >
+                                    {item.stock_status}
+                                  </StatusBadge>
+                                </td>
+                                <td data-label="Action" style={{ padding: "12px" }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => openAdjustment(item)}
+                                    disabled={adjustmentSaving || transferSaving}
+                                    style={{
+                                      padding: "8px 11px",
+                                      border: "1px solid var(--border-color)",
+                                      borderRadius: "7px",
+                                      background: "var(--bg-surface)",
+                                      color: "var(--text-primary)",
+                                      cursor: "pointer",
+                                      whiteSpace: "nowrap",
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    Adjust Stock
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        : data.all_branches && activeTab === "low_stock"
+                          ? filteredItems.map((item) => (
+                              <tr
+                                key={`${item.branch_id || "b"}:${item.id}`}
+                                style={{ borderTop: "1px solid var(--border-color)" }}
+                              >
+                                <td data-label="Branch" style={{ padding: "12px" }}>
+                                  <strong>{item.branch_name}</strong> ({item.branch_code})
+                                </td>
+                                <td data-label="Product" style={{ padding: "12px" }}>
+                                  <strong>{item.product_name}</strong>
+                                </td>
+                                <td data-label="Code" style={{ padding: "12px" }}>
+                                  {item.product_code}
+                                </td>
+                                <td data-label="Quantity" style={{ padding: "12px" }}>
+                                  <strong>{item.quantity}</strong>
+                                </td>
+                                <td data-label="Low Stock At" style={{ padding: "12px" }}>
+                                  {item.low_stock_level}
+                                </td>
+                                <td data-label="Status" style={{ padding: "12px" }}>
+                                  <StatusBadge
+                                    variant={
+                                      item.stock_status === "Out of stock" ? "danger" : "warning"
+                                    }
+                                  >
+                                    {item.stock_status}
+                                  </StatusBadge>
+                                </td>
+                                <td data-label="Action" style={{ padding: "12px" }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => openAdjustment(item, item.branch_id)}
+                                    disabled={adjustmentSaving || transferSaving}
+                                    style={{
+                                      padding: "8px 11px",
+                                      border: "1px solid var(--border-color)",
+                                      borderRadius: "7px",
+                                      background: "var(--bg-surface)",
+                                      color: "var(--text-primary)",
+                                      cursor: "pointer",
+                                      whiteSpace: "nowrap",
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    Adjust Stock
+                                  </button>
+                                </td>
+                              </tr>
+                            ))
+                          : filteredItems.map((item) => (
+                              <tr key={item.id} style={{ borderTop: "1px solid var(--border-color)" }}>
+                                <td data-label="Product" style={{ padding: "12px" }}>
+                                  <strong>{item.product_name}</strong>
+                                </td>
+                                <td data-label="Code" style={{ padding: "12px" }}>
+                                  {item.product_code}
+                                </td>
+                                <td data-label="Barcode" style={{ padding: "12px" }}>
+                                  {item.barcode || "-"}
+                                </td>
+                                <td data-label="Brand / Model" style={{ padding: "12px" }}>
+                                  {[item.brand, item.model].filter(Boolean).join(" / ") || "-"}
+                                </td>
+                                <td data-label="Selling Price" style={{ padding: "12px" }}>
+                                  {money(item.selling_price)}
+                                </td>
+                                <td data-label="Quantity" style={{ padding: "12px" }}>
+                                  <strong>{item.quantity}</strong>
+                                </td>
+                                <td data-label="Low Stock At" style={{ padding: "12px" }}>
+                                  {item.low_stock_level}
+                                </td>
+                                <td data-label="Status" style={{ padding: "12px" }}>
+                                  <StatusBadge
+                                    variant={
+                                      item.stock_status === "In stock"
+                                        ? "success"
+                                        : item.stock_status === "Low stock"
+                                          ? "warning"
+                                          : item.stock_status === "Out of stock"
+                                            ? "danger"
+                                            : "neutral"
+                                    }
+                                  >
+                                    {item.stock_status}
+                                  </StatusBadge>
+                                </td>
+                                <td data-label="Action" style={{ padding: "12px" }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => openAdjustment(item)}
+                                    disabled={adjustmentSaving || transferSaving}
+                                    style={{
+                                      padding: "8px 11px",
+                                      border: "1px solid var(--border-color)",
+                                      borderRadius: "7px",
+                                      background: "var(--bg-surface)",
+                                      color: "var(--text-primary)",
+                                      cursor: "pointer",
+                                      whiteSpace: "nowrap",
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    Adjust Stock
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
                     </tbody>
                   </table>
                 </div>
@@ -1125,6 +1459,8 @@ function Inventory({
               onRefresh={() => void loadTransfers()}
               onReceive={receiveTransfer}
               onCancel={cancelTransfer}
+              onApproveRequest={(transfer) => void approveTransferRequest(transfer)}
+              onRejectRequest={(transfer) => void rejectTransferRequest(transfer)}
             />
           )}
 
@@ -1433,6 +1769,67 @@ function Inventory({
           )}
         </>
       ) : null}
+
+      {branchPrompt && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Select branch">
+          <div className="modal-card" style={{ maxWidth: "420px" }}>
+            <h3 style={{ marginTop: 0 }}>Which branch?</h3>
+            <p style={{ color: "var(--text-secondary)", fontSize: "13px" }}>
+              Choose a branch before continuing with this stock action.
+            </p>
+            <select
+              className="module-select"
+              value={branchPromptValue}
+              onChange={(e) => setBranchPromptValue(e.target.value)}
+              style={{ width: "100%", marginBottom: "16px" }}
+            >
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.branch_name} ({b.branch_code})
+                </option>
+              ))}
+            </select>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+              <button
+                type="button"
+                className="module-secondary"
+                onClick={() => setBranchPrompt(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="module-primary"
+                disabled={!branchPromptValue}
+                onClick={() => {
+                  const chosen = branchPromptValue;
+                  const promptAction = branchPrompt;
+                  setBranchPrompt(null);
+                  if (promptAction.kind === "adjust") {
+                    const cell = (promptAction.item.branches || []).find(
+                      (c) => c.branch_id === chosen
+                    );
+                    openAdjustment(
+                      {
+                        ...promptAction.item,
+                        quantity: cell?.quantity ?? 0,
+                      },
+                      chosen
+                    );
+                  } else if (promptAction.kind === "transfer") {
+                    handleBranchChange(chosen);
+                    setShowTransferForm(true);
+                  } else if (promptAction.kind === "bulk") {
+                    handleBranchChange(chosen);
+                  }
+                }}
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
