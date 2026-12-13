@@ -214,8 +214,8 @@ export function printInvoice({
       <tr>
         <td><strong>${escapeHtml(item.product.name)}</strong><small>${escapeHtml(item.product.code)}</small></td>
         <td>${item.quantity}</td>
-        <td>₹${item.product.price.toFixed(2)}</td>
-        <td>₹${Number(item.lineTotal ?? item.product.price * item.quantity).toFixed(2)}</td>
+        <td>₹${formatInr(item.product.price)}</td>
+        <td>₹${formatInr(Number(item.lineTotal ?? item.product.price * item.quantity))}</td>
         ${
           showWarranty
             ? `<td>${
@@ -293,18 +293,18 @@ export function printInvoice({
                 showWarranty && item.warranty
                   ? `<br><small>SN: ${item.serialNumbers.map(escapeHtml).join(", ")}</small>`
                   : ""
-              }</td><td>${item.quantity}</td><td>${item.product.price.toFixed(2)}</td><td>${Number(
-                item.lineTotal ?? item.product.price * item.quantity
-              ).toFixed(2)}</td></tr>`
+              }</td><td>${item.quantity}</td><td>${formatInr(item.product.price)}</td><td>${formatInr(
+                Number(item.lineTotal ?? item.product.price * item.quantity)
+              )}</td></tr>`
             )
             .join("")}
         </tbody></table>
         <div class="rule"></div>
         <div class="totals">
-          <div><span>Subtotal</span><span>₹${printedSubtotal.toFixed(2)}</span></div>
-          <div><span>Discount</span><span>- ₹${printedDiscount.toFixed(2)}</span></div>
-          ${effectiveGstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><span>₹${printedGst.toFixed(2)}</span></div>` : ""}
-          <div class="grand"><span>TOTAL</span><span>₹${printedGrandTotal.toFixed(2)}</span></div>
+          <div><span>Subtotal</span><span>₹${formatInr(printedSubtotal)}</span></div>
+          <div><span>Discount</span><span>- ₹${formatInr(printedDiscount)}</span></div>
+          ${effectiveGstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><span>₹${formatInr(printedGst)}</span></div>` : ""}
+          <div class="grand"><span>TOTAL</span><span>₹${formatInr(printedGrandTotal)}</span></div>
         </div>
         ${thermalGstSummaryHtml}
         ${settings.footer ? `<div class="footer">${escapeHtml(settings.footer)}</div>` : ""}
@@ -345,9 +345,9 @@ export function printInvoice({
         <div class="shop-details">${branchGst}${socialLine}</div>
         <section class="details"><div><strong>Bill To</strong><br>${safeCustomerName}<br>Mobile: ${safeCustomerMobile}<br>Address: ${safeAddress}</div><div class="billed-by"><strong>Billed by</strong><br>${safeCashierName}</div></section>
         <table class="items-table"><thead><tr><th>Product</th><th>Qty</th><th>Rate</th><th>Amount</th>${warrantyHeading}</tr></thead><tbody>${rows}</tbody></table>
-        <div class="totals"><div><span>Subtotal</span><strong>₹${printedSubtotal.toFixed(2)}</strong></div><div><span>Discount</span><strong>- ₹${printedDiscount.toFixed(2)}</strong></div>
-          ${effectiveGstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><strong>₹${printedGst.toFixed(2)}</strong></div>` : ""}
-          <div class="grand"><span>Total</span><strong>₹${printedGrandTotal.toFixed(2)}</strong></div></div>
+        <div class="totals"><div><span>Subtotal</span><strong>₹${formatInr(printedSubtotal)}</strong></div><div><span>Discount</span><strong>- ₹${formatInr(printedDiscount)}</strong></div>
+          ${effectiveGstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><strong>₹${formatInr(printedGst)}</strong></div>` : ""}
+          <div class="grand"><span>Total</span><strong>₹${formatInr(printedGrandTotal)}</strong></div></div>
         ${pageGstSummaryHtml}
         ${warrantyTerms}
         ${settings.footer ? `<footer class="footer">${escapeHtml(settings.footer)}</footer>` : ""}

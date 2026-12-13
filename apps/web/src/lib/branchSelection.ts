@@ -28,6 +28,22 @@ export function readLastSingleBranch(): string {
   }
 }
 
+export function clearStoredOwnerBranches(): void {
+  try {
+    sessionStorage.removeItem(OWNER_BRANCH_STORAGE_KEY);
+    sessionStorage.removeItem(OWNER_LAST_SINGLE_BRANCH_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function isAssignedBranchForbidden(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const status = (err as { status?: number }).status;
+  const msg = err instanceof Error ? err.message : "";
+  return status === 403 && /assigned branch/i.test(msg);
+}
+
 export function resolveSingleBranchId<T extends { id: string }>(
   branches: T[],
   topBranchId?: string,
@@ -36,9 +52,11 @@ export function resolveSingleBranchId<T extends { id: string }>(
   if (topBranchId && branches.some((b) => b.id === topBranchId)) {
     return topBranchId;
   }
-  const remembered = readLastSingleBranch();
-  if (remembered && branches.some((b) => b.id === remembered)) {
-    return remembered;
+  if (topBranchId !== undefined) {
+    const remembered = readLastSingleBranch();
+    if (remembered && branches.some((b) => b.id === remembered)) {
+      return remembered;
+    }
   }
   if (currentBranchId && branches.some((b) => b.id === currentBranchId)) {
     return currentBranchId;

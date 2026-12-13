@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import "./Billing.css";
 import { apiFetch } from "./lib/api";
 import { invalidateCache } from "./lib/clientCache";
-import { readLastSingleBranch } from "./lib/branchSelection";
+import { isAssignedBranchForbidden, readLastSingleBranch } from "./lib/branchSelection";
 import { formatBusinessLongDate } from "./lib/dateTime";
 import { type SalePaymentMethod } from "./constants/paymentMethods";
 import { printInvoice } from "./components/billing/invoicePrint";
@@ -201,11 +201,23 @@ export default function Billing({
   useEffect(() => {
     async function loadBillingData() {
       try {
-        const preferredBranch = selectedBranchId || readLastSingleBranch();
+        const isOwnerView = selectedBranchId !== undefined;
+        const preferredBranch = isOwnerView
+          ? selectedBranchId || readLastSingleBranch()
+          : "";
         const url = preferredBranch
           ? `/api/billing/catalog?branch_id=${encodeURIComponent(preferredBranch)}`
           : "/api/billing/catalog";
-        const result = await apiFetch<BillingCatalogResponse>(url);
+        let result: BillingCatalogResponse;
+        try {
+          result = await apiFetch<BillingCatalogResponse>(url);
+        } catch (err) {
+          if (preferredBranch && isAssignedBranchForbidden(err)) {
+            result = await apiFetch<BillingCatalogResponse>("/api/billing/catalog");
+          } else {
+            throw err;
+          }
+        }
         const branchId = result.branch_id;
 
         if (!branchId) {

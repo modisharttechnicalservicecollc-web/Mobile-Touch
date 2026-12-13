@@ -29,7 +29,11 @@ import Auth from "./Auth";
 import { supabase } from "./lib/supabase";
 import { apiFetch } from "./lib/api";
 import { classifyAuthTransition } from "./lib/authSessionTransition";
-import { readStoredOwnerBranch, writeStoredOwnerBranch } from "./lib/branchSelection";
+import {
+  clearStoredOwnerBranches,
+  readStoredOwnerBranch,
+  writeStoredOwnerBranch,
+} from "./lib/branchSelection";
 import {
   applyBrandingToDocument,
   DEFAULT_BRANDING,
@@ -258,9 +262,13 @@ function AppShell() {
       if (transition.action === "signed_out") {
         verifiedUserIdRef.current = null;
         clearAllBillingDrafts();
+        clearStoredOwnerBranches();
+        setSelectedBranchId("");
         setProfile(null);
         setProfileLoading(false);
       } else if (transition.action === "new_sign_in") {
+        clearStoredOwnerBranches();
+        setSelectedBranchId("");
         setAuthNotice("");
         setProfileLoading(true);
       }
@@ -272,6 +280,8 @@ function AppShell() {
       verifiedUserIdRef.current = null;
       currentUserIdRef.current = null;
       sessionTokenRef.current = null;
+      clearStoredOwnerBranches();
+      setSelectedBranchId("");
       setAuthNotice(custom.detail || "Your session expired, please sign in again.");
       setProfile(null);
       setSession(null);
@@ -481,6 +491,8 @@ function AppShell() {
 
   async function handleLogout() {
     clearAllBillingDrafts();
+    clearStoredOwnerBranches();
+    setSelectedBranchId("");
     await supabase.auth.signOut();
     setProfile(null);
     setUserMenuOpen(false);

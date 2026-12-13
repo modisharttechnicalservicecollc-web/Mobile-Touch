@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Ban, Boxes, Hash, IndianRupee } from "lucide-react";
 import { apiFetch } from "./lib/api";
 import { getCached, setCached, invalidateCache } from "./lib/clientCache";
-import { resolveSingleBranchId } from "./lib/branchSelection";
+import { isAssignedBranchForbidden, resolveSingleBranchId } from "./lib/branchSelection";
 import { formatBusinessDateTime } from "./lib/dateTime";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import {
@@ -110,7 +110,21 @@ function Inventory({
       setError("");
 
       const query = new URLSearchParams({ branch_id: branchId });
-      const result = await apiFetch<InventoryResponse>(`/api/inventory?${query.toString()}`);
+      let result: InventoryResponse;
+      try {
+        result = await apiFetch<InventoryResponse>(`/api/inventory?${query.toString()}`);
+      } catch (err) {
+        if (isAssignedBranchForbidden(err)) {
+          result = await apiFetch<InventoryResponse>("/api/inventory");
+          if (result.branch?.id) {
+            setSelectedBranch(result.branch.id);
+            setCached(`inventory:branch:${result.branch.id}`, result);
+            setData(result);
+            return;
+          }
+        }
+        throw err;
+      }
       setCached(cacheKey, result);
       setData(result);
     } catch (err) {

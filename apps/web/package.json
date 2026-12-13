@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node --test src/components/billing/billingMath.test.ts src/components/billing/barcodeScanner.test.ts src/components/billing/whatsappShare.test.ts src/components/billing/billingDraft.test.ts src/lib/authSessionTransition.test.ts src/accountingExport.test.ts"
+    "test": "node --test src/components/billing/billingMath.test.ts src/components/billing/barcodeScanner.test.ts src/components/billing/whatsappShare.test.ts src/components/billing/billingDraft.test.ts src/lib/authSessionTransition.test.ts src/lib/branchSelection.test.ts src/accountingExport.test.ts"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.2",

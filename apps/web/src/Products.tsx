@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Smartphone, Tag } from "lucide-react";
 import { apiFetch } from "./lib/api";
-import { resolveSingleBranchId, readLastSingleBranch } from "./lib/branchSelection";
+import {
+  isAssignedBranchForbidden,
+  resolveSingleBranchId,
+  readLastSingleBranch,
+} from "./lib/branchSelection";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import {
   EmptyState,
@@ -104,22 +108,35 @@ export default function Products({
   const [success, setSuccess] = useState("");
 
   const loadProducts = useCallback(async (selectedBranch?: string) => {
-    const requested = selectedBranch || selectedBranchId || readLastSingleBranch();
+    const isOwnerView = selectedBranchId !== undefined;
+    const requested = isOwnerView
+      ? selectedBranch || selectedBranchId || readLastSingleBranch()
+      : "";
     const query = requested ? `?branch_id=${encodeURIComponent(requested)}` : "";
-    const result = await apiFetch<{
+    let result: {
       products: Product[];
       branches: Branch[];
       categories: Category[];
       branch_id: string;
       role: string;
-    }>(`/api/products${query}`);
+    };
+    try {
+      result = await apiFetch(`/api/products${query}`);
+    } catch (err) {
+      if (query && isAssignedBranchForbidden(err)) {
+        result = await apiFetch("/api/products");
+      } else {
+        throw err;
+      }
+    }
 
     setProducts(result.products || []);
     setBranches(result.branches || []);
     setCategories(result.categories || []);
-    const resolved = result.branches?.length
-      ? resolveSingleBranchId(result.branches, requested, result.branch_id)
-      : result.branch_id || requested || "";
+    const resolved =
+      result.role === "owner" && result.branches?.length
+        ? resolveSingleBranchId(result.branches, requested, result.branch_id)
+        : result.branch_id || result.branches?.[0]?.id || "";
     setBranchId(resolved);
     setRole(result.role || "");
   }, [selectedBranchId]);
