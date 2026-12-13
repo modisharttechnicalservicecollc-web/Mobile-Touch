@@ -14,12 +14,15 @@ export type Product = {
   stock: number;
 };
 
+export type GstModeOverride = "inclusive" | "exclusive" | "none";
+
 export type CartItem = {
   product: Product;
   quantity: number;
   warranty: boolean;
   serialNumber: string;
   serialNumbers: string[];
+  gst_mode_override?: GstModeOverride | null;
   gst_rate?: number;
   price_includes_gst?: boolean;
   taxable_amount?: number;
@@ -41,6 +44,7 @@ export type Branch = {
   id: string;
   branch_code: string;
   branch_name: string;
+  gst_registration_type?: "regular" | "composition" | "unregistered" | null;
 };
 
 export type InvoicePrintSettings = {
@@ -59,6 +63,7 @@ export type InvoiceBranch = {
   address: string | null;
   phone: string | null;
   gst_number: string | null;
+  gst_registration_type?: "regular" | "composition" | "unregistered" | null;
   logo_url: string | null;
   instagram_url?: string | null;
   social_media: Record<string, unknown> | null;

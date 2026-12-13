@@ -93,6 +93,13 @@ export function printInvoice({
   const printedDiscount = Number(serverTotals?.discount_amount ?? fallbackTotals.discountAmount);
   const printedGst = Number(serverTotals?.gst_amount ?? fallbackTotals.gstAmount);
   const printedGrandTotal = Number(serverTotals?.grand_total ?? fallbackTotals.finalTotal);
+  const branchGstType = invoiceBranch?.gst_registration_type || "regular";
+  const isRegularGstBranch = branchGstType === "regular";
+  const effectiveGstEnabled = Boolean(gstEnabled) && isRegularGstBranch;
+  const compositionNote =
+    branchGstType === "composition"
+      ? "Composition taxable person, not eligible to collect tax on supplies"
+      : "";
   const gstItemsForSummary = cart
     .filter(
       (item) =>
@@ -106,11 +113,11 @@ export function printInvoice({
       taxableAmount: Number(item.taxable_amount || 0),
       gstAmount: Number(item.gst_amount || 0),
     }));
-  const rateSummary = gstEnabled ? groupGstSummaryRows(gstItemsForSummary) : [];
+  const rateSummary = effectiveGstEnabled ? groupGstSummaryRows(gstItemsForSummary) : [];
   const hasInclusiveItems =
-    gstEnabled && cart.some((item) => item.price_includes_gst === true);
+    effectiveGstEnabled && cart.some((item) => item.price_includes_gst === true);
   const thermalGstSummaryHtml =
-    gstEnabled && rateSummary.length > 0
+    effectiveGstEnabled && rateSummary.length > 0
       ? `<div class="rule"></div><div style="font-size:7.5pt"><strong>GST Summary</strong><table style="margin-top:2px;font-size:7pt"><thead><tr><th>Rate</th><th>Taxable</th><th>CGST</th><th>SGST</th></tr></thead><tbody>${rateSummary
           .map(
             (r) =>
@@ -119,9 +126,11 @@ export function printInvoice({
           .join("")}</tbody></table>${
           hasInclusiveItems ? `<p style="margin:3px 0 0;font-size:7pt">Prices inclusive of GST</p>` : ""
         }</div>`
-      : "";
+      : compositionNote
+        ? `<p style="margin:4px 0 0;font-size:7pt;text-align:center">${escapeHtml(compositionNote)}</p>`
+        : "";
   const pageGstSummaryHtml =
-    gstEnabled && rateSummary.length > 0
+    effectiveGstEnabled && rateSummary.length > 0
       ? `<div style="margin-top:10px"><strong style="font-size:8pt">GST Summary</strong><table><thead><tr><th>GST %</th><th>Taxable Value</th><th>CGST %</th><th>CGST (₹)</th><th>SGST %</th><th>SGST (₹)</th><th>Total GST</th></tr></thead><tbody>${rateSummary
           .map(
             (r) =>
@@ -130,7 +139,9 @@ export function printInvoice({
           .join("")}</tbody></table>${
           hasInclusiveItems ? `<p style="margin:4px 0 0;font-size:7.5pt;color:#526277">Prices inclusive of GST</p>` : ""
         }</div>`
-      : "";
+      : compositionNote
+        ? `<p style="margin-top:8px;font-size:7.5pt;color:#526277">${escapeHtml(compositionNote)}</p>`
+        : "";
   const safeCustomerName = escapeHtml(customerName);
   const safeCustomerMobile = escapeHtml(customerMobile);
   const safeAddress = escapeHtml(address || "-");
@@ -142,7 +153,9 @@ export function printInvoice({
 
   const settings = {
     paper_size: paperSize,
-    title: invoiceBranch?.invoice_settings?.title || "Retail Invoice",
+    title: isRegularGstBranch
+      ? invoiceBranch?.invoice_settings?.title || "Retail Invoice"
+      : "Bill of Supply",
     subtitle: invoiceBranch?.invoice_settings?.subtitle || "Mobile Accessories Store",
     show_logo: invoiceBranch?.invoice_settings?.show_logo ?? true,
     show_gst_number: invoiceBranch?.invoice_settings?.show_gst_number ?? true,
@@ -271,7 +284,7 @@ export function printInvoice({
         <div class="totals">
           <div><span>Subtotal</span><span>₹${printedSubtotal.toFixed(2)}</span></div>
           <div><span>Discount</span><span>- ₹${printedDiscount.toFixed(2)}</span></div>
-          ${gstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><span>₹${printedGst.toFixed(2)}</span></div>` : ""}
+          ${effectiveGstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><span>₹${printedGst.toFixed(2)}</span></div>` : ""}
           <div class="grand"><span>TOTAL</span><span>₹${printedGrandTotal.toFixed(2)}</span></div>
         </div>
         ${thermalGstSummaryHtml}
@@ -312,7 +325,7 @@ export function printInvoice({
         <section class="details"><div><strong>Bill To</strong><br>${safeCustomerName}<br>Mobile: ${safeCustomerMobile}<br>Address: ${safeAddress}</div><div class="billed-by"><strong>Billed by</strong><br>${safeCashierName}</div></section>
         <table><thead><tr><th>Product</th><th>Qty</th><th>Rate</th><th>Amount</th>${warrantyHeading}</tr></thead><tbody>${rows}</tbody></table>
         <div class="totals"><div><span>Subtotal</span><strong>₹${printedSubtotal.toFixed(2)}</strong></div><div><span>Discount</span><strong>- ₹${printedDiscount.toFixed(2)}</strong></div>
-          ${gstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><strong>₹${printedGst.toFixed(2)}</strong></div>` : ""}
+          ${effectiveGstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><strong>₹${printedGst.toFixed(2)}</strong></div>` : ""}
           <div class="grand"><span>Total</span><strong>₹${printedGrandTotal.toFixed(2)}</strong></div></div>
         ${pageGstSummaryHtml}
         ${warrantyTerms}

@@ -27,6 +27,7 @@ type Branch = {
   invoice_settings: Partial<InvoiceSettings> | null;
   monthly_sales_target?: number | null;
   instagram_url?: string | null;
+  gst_registration_type?: "regular" | "composition" | "unregistered" | null;
 };
 type SocialMedia = { whatsapp: string; instagram: string; facebook: string };
 type InvoiceSettings = {
@@ -49,6 +50,7 @@ type BranchForm = {
   invoice_settings: InvoiceSettings;
   monthly_sales_target: string;
   instagram_url: string;
+  gst_registration_type: "regular" | "composition" | "unregistered";
 };
 type Profile = {
   full_name: string;
@@ -96,6 +98,7 @@ function formFromBranch(branch: Branch): BranchForm {
         ? String(branch.monthly_sales_target)
         : "",
     instagram_url: branch.instagram_url || legacyHandleToInstagramUrl(branch.social_media?.instagram),
+    gst_registration_type: branch.gst_registration_type || "regular",
   };
 }
 
@@ -129,6 +132,7 @@ export default function Settings({
     invoice_settings: DEFAULT_INVOICE_SETTINGS,
     monthly_sales_target: "",
     instagram_url: "",
+    gst_registration_type: "regular",
   });
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -473,6 +477,24 @@ export default function Settings({
                   value={branchForm.monthly_sales_target}
                   onChange={(e) => setBranchForm({ ...branchForm, monthly_sales_target: e.target.value })}
                 />
+              </label>
+            )}
+            {profile.role === "owner" && (
+              <label>
+                GST Registration Type
+                <select
+                  value={branchForm.gst_registration_type}
+                  onChange={(e) =>
+                    setBranchForm({
+                      ...branchForm,
+                      gst_registration_type: e.target.value as "regular" | "composition" | "unregistered",
+                    })
+                  }
+                >
+                  <option value="regular">Regular GST (Tax Invoice)</option>
+                  <option value="composition">Composition (Bill of Supply)</option>
+                  <option value="unregistered">Not registered (Bill of Supply)</option>
+                </select>
               </label>
             )}
             <label className="module-wide">Address<textarea rows={3} maxLength={500} value={branchForm.address} onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })} /></label>

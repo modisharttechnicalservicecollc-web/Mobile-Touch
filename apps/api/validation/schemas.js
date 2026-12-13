@@ -27,6 +27,7 @@ const saleItemSchema = z.object({
   warranty_enabled: z.boolean().optional().default(false),
   serial_number: z.string().nullable().optional(),
   serial_numbers: z.array(z.string()).optional(),
+  gst_mode_override: z.enum(["inclusive", "exclusive", "none"]).nullable().optional(),
 });
 
 const createSaleSchema = z.object({
@@ -236,6 +237,7 @@ const updateBranchSettingsSchema = z.object({
   invoice_settings: z.record(z.string(), z.any()).optional(),
   monthly_sales_target: z.union([z.coerce.number().min(0).max(999999999), z.literal(""), z.null()]).optional(),
   instagram_url: z.string().trim().max(200).nullable().optional(),
+  gst_registration_type: z.enum(["regular", "composition", "unregistered"]).optional(),
 });
 
 // Reset

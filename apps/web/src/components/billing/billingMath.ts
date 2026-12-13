@@ -124,7 +124,7 @@ export function calculateBillBreakdown(
     const netAmount = roundMoney(Math.max(0, grossLine - discountShare));
 
     const prodRate = Number(item.gst_rate ?? item.product.gst_rate ?? 18);
-    const priceIncludesGst =
+    let priceIncludesGst =
       item.price_includes_gst ?? item.product.price_includes_gst ?? true;
 
     let effRate = 0;
@@ -134,7 +134,20 @@ export function calculateBillBreakdown(
 
     if (gstEnabled) {
       effRate = Number.isFinite(prodRate) ? prodRate : 18;
-      if (priceIncludesGst) {
+      if (item.gst_mode_override === "inclusive") {
+        priceIncludesGst = true;
+      } else if (item.gst_mode_override === "exclusive") {
+        priceIncludesGst = false;
+      } else if (item.gst_mode_override === "none") {
+        effRate = 0;
+        priceIncludesGst = false;
+      }
+
+      if (effRate === 0) {
+        taxableAmount = netAmount;
+        gstAmount = 0;
+        lineTotal = netAmount;
+      } else if (priceIncludesGst) {
         lineTotal = netAmount;
         taxableAmount = roundMoney(lineTotal / (1 + effRate / 100));
         gstAmount = roundMoney(lineTotal - taxableAmount);

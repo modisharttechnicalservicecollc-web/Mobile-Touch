@@ -119,10 +119,11 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
       return sendError(res, { status: 400, message: "No active billing branch is available." });
     }
 
-    const [productsResult, categoriesResult, selectedStockResult, allStockResult, invoiceBranchResult] = await Promise.all([
+    const sevenDaysAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const [productsResult, categoriesResult, selectedStockResult, allStockResult, invoiceBranchResult, recentSalesResult] = await Promise.all([
       supabaseAdmin
         .from("products")
-        .select("id, product_code, barcode, product_name, brand, model, compatible_models, photo_path, category_id, selling_price, gst_rate, price_includes_gst")
+        .select("id, product_code, barcode, product_name, brand, model, compatible_models, photo_path, category_id, selling_price, gst_rate, price_includes_gst, created_at")
         .eq("is_active", true)
         .order("product_name"),
       supabaseAdmin.from("categories").select("id, category_name"),
@@ -137,10 +138,10 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
       (async () => {
         let br = await supabaseAdmin
           .from("branches")
-          .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings, instagram_url")
+          .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings, instagram_url, gst_registration_type")
           .eq("id", selectedBranchId)
           .maybeSingle();
-        if (br.error && (br.error.code === "42703" || /instagram_url/i.test(br.error.message || ""))) {
+        if (br.error && (br.error.code === "42703" || /instagram_url|gst_registration_type/i.test(br.error.message || ""))) {
           br = await supabaseAdmin
             .from("branches")
             .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings")
@@ -149,6 +150,13 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
         }
         return br;
       })(),
+      supabaseAdmin
+        .from("sales")
+        .select("sale_items(product_id, quantity)")
+        .eq("branch_id", selectedBranchId)
+        .eq("status", "completed")
+        .gte("invoice_date", sevenDaysAgoIso)
+        .limit(500),
     ]);
 
     const failed = [productsResult.error, categoriesResult.error, selectedStockResult.error, allStockResult.error, invoiceBranchResult.error].find(Boolean);
@@ -176,6 +184,27 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
       stock: selectedStock.get(item.id) || 0,
     }));
 
+    const topSalesQty = new Map();
+    for (const sale of recentSalesResult?.data || []) {
+      for (const it of sale.sale_items || []) {
+        if (!it.product_id) continue;
+        topSalesQty.set(it.product_id, (topSalesQty.get(it.product_id) || 0) + Number(it.quantity || 0));
+      }
+    }
+    const quickAddIds = Array.from(topSalesQty.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([pid]) => pid)
+      .filter((pid) => products.some((p) => p.id === pid));
+    if (quickAddIds.length < 8) {
+      const recentProducts = [...(productsResult.data || [])]
+        .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))
+        .map((p) => p.id);
+      for (const pid of recentProducts) {
+        if (!quickAddIds.includes(pid)) quickAddIds.push(pid);
+        if (quickAddIds.length >= 8) break;
+      }
+    }
+
     return sendSuccess(res, {
       message: "Billing catalog loaded.",
       data: {
@@ -184,6 +213,7 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
         branch_id: selectedBranchId,
         branches: branchList,
         products,
+        quick_add_product_ids: quickAddIds.slice(0, 8),
         branch_stock: (allStockResult.data || []).map((item) => ({
           branch_id: item.branch_id,
           product_id: item.product_id,

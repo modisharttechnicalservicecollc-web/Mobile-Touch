@@ -124,7 +124,7 @@ router.get("/", authenticate({ roles: ["owner", "admin"] }), async (req, res) =>
   try {
     let branchQuery = supabaseAdmin
       .from("branches")
-      .select("id, branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings, monthly_sales_target, instagram_url, is_active")
+      .select("id, branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings, monthly_sales_target, instagram_url, gst_registration_type, is_active")
       .eq("is_active", true)
       .order("branch_name");
 
@@ -296,6 +296,7 @@ router.patch(
 
       let monthlySalesTarget = previous.monthly_sales_target ?? null;
       let instagramUrl = previous.instagram_url ?? null;
+      let gstRegistrationType = previous.gst_registration_type || "regular";
       if (req.profile.role === "owner") {
         try {
           if (req.validatedBody.monthly_sales_target !== undefined) {
@@ -303,6 +304,9 @@ router.patch(
           }
           if (req.validatedBody.instagram_url !== undefined) {
             instagramUrl = normalizeInstagramUrl(req.validatedBody.instagram_url);
+          }
+          if (req.validatedBody.gst_registration_type !== undefined) {
+            gstRegistrationType = req.validatedBody.gst_registration_type;
           }
         } catch (ownerFieldError) {
           return sendError(res, { status: 400, message: ownerFieldError.message });
@@ -319,13 +323,14 @@ router.patch(
         invoice_settings: invoiceSettings,
         monthly_sales_target: monthlySalesTarget,
         instagram_url: instagramUrl,
+        gst_registration_type: gstRegistrationType,
       };
 
       const { data: branch, error: updateError } = await supabaseAdmin
         .from("branches")
         .update(updates)
         .eq("id", branchId)
-        .select("id, branch_code, branch_name, address, phone, gst_number, logo_url, invoice_settings, social_media, monthly_sales_target, instagram_url, is_active")
+        .select("id, branch_code, branch_name, address, phone, gst_number, logo_url, invoice_settings, social_media, monthly_sales_target, instagram_url, gst_registration_type, is_active")
         .single();
 
       if (updateError) throw updateError;

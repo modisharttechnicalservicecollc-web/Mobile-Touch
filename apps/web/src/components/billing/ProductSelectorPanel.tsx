@@ -1,5 +1,5 @@
-import type { RefObject } from "react";
-import type { Branch, BranchStock, Product } from "./types";
+import { useMemo, useState, type RefObject } from "react";
+import type { Product } from "./types";
 
 type ProductSelectorPanelProps = {
   search: string;
@@ -11,24 +11,31 @@ type ProductSelectorPanelProps = {
   brands: string[];
   models: string[];
   categories: string[];
+  products: Product[];
   filteredProducts: Product[];
-  selected: Product | null;
-  quantity: string;
+  quickAddProductIds?: string[];
   productsLoading: boolean;
   savingBill: boolean;
-  branches: Branch[];
-  branchStock: BranchStock[];
-  branchStockLoadError: string;
-  selectedBranch: string;
   onSearchChange: (value: string) => void;
   onScanSubmit?: (code: string) => void;
   onBrandChange: (value: string) => void;
   onModelChange: (value: string) => void;
   onCategoryChange: (value: string) => void;
-  onSelectProduct: (product: Product) => void;
-  onQuantityChange: (value: string) => void;
-  onAddToBill: () => void;
+  onQuickAddProduct: (product: Product) => void;
 };
+
+const moneyInr = (value: number) =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(value) || 0);
+
+function productGstChip(product: Product): string {
+  const rate = Number(product.gst_rate ?? 18);
+  return product.price_includes_gst !== false ? `${rate}% Incl.` : `${rate}% +GST`;
+}
 
 export function ProductSelectorPanel({
   search,
@@ -40,62 +47,233 @@ export function ProductSelectorPanel({
   brands,
   models,
   categories,
+  products,
   filteredProducts,
-  selected,
-  quantity,
+  quickAddProductIds = [],
   productsLoading,
   savingBill,
-  branches,
-  branchStock,
-  branchStockLoadError,
-  selectedBranch,
   onSearchChange,
   onScanSubmit,
   onBrandChange,
   onModelChange,
   onCategoryChange,
-  onSelectProduct,
-  onQuantityChange,
-  onAddToBill,
+  onQuickAddProduct,
 }: ProductSelectorPanelProps) {
+  const [highlightIndex, setHighlightIndex] = useState(0);
+  const [browseOpen, setBrowseOpen] = useState(false);
+  const [browsePage, setBrowsePage] = useState(1);
+
+  const searchMatches = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return [];
+    return products
+      .filter((p) =>
+        [p.name, p.code, p.barcode, p.brand, p.model, p.compatible_models, p.category].some(
+          (v) => (v || "").toLowerCase().includes(term)
+        )
+      )
+      .slice(0, 10);
+  }, [products, search]);
+
+  const quickAddProducts = useMemo(() => {
+    if (quickAddProductIds.length > 0) {
+      const byId = new Map(products.map((p) => [p.id, p]));
+      const ordered = quickAddProductIds
+        .map((id) => byId.get(id))
+        .filter((p): p is Product => Boolean(p));
+      if (ordered.length > 0) return ordered.slice(0, 8);
+    }
+    return products.slice(0, 8);
+  }, [products, quickAddProductIds]);
+
+  const browsePageSize = 20;
+  const browseTotalPages = Math.max(1, Math.ceil(filteredProducts.length / browsePageSize));
+  const safeBrowsePage = Math.min(browsePage, browseTotalPages);
+  const browsePageItems = filteredProducts.slice(
+    (safeBrowsePage - 1) * browsePageSize,
+    safeBrowsePage * browsePageSize
+  );
+
+  function addIfInStock(product: Product) {
+    if (savingBill || product.stock <= 0) return;
+    onQuickAddProduct(product);
+    onSearchChange("");
+    setHighlightIndex(0);
+  }
+
   return (
     <section className="product-panel">
-      <h2>Select Products</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "8px" }}>
+        <h2 style={{ margin: 0 }}>Add Products</h2>
+        <button
+          type="button"
+          className="module-secondary"
+          disabled={productsLoading}
+          onClick={() => {
+            setBrowsePage(1);
+            setBrowseOpen(true);
+          }}
+        >
+          Browse all products ({products.length})
+        </button>
+      </div>
 
-      <label htmlFor="billing-barcode-search">Product Code / Name / Barcode</label>
-      <input
-        id="billing-barcode-search"
-        ref={scanInputRef}
-        autoFocus
-        value={search}
-        onChange={(e) => onSearchChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && onScanSubmit && search.trim()) {
-            e.preventDefault();
-            onScanSubmit(search);
-          }
-        }}
-        placeholder="Scan barcode + Enter, or search code/name..."
-        style={
-          scanFeedback
-            ? {
-                borderColor: scanFeedback.kind === "success" ? "#16a34a" : "#dc2626",
-                boxShadow:
-                  scanFeedback.kind === "success"
-                    ? "0 0 0 3px rgba(22, 163, 74, 0.25)"
-                    : "0 0 0 3px rgba(220, 38, 38, 0.25)",
+      <div style={{ position: "relative" }}>
+        <label htmlFor="billing-barcode-search" style={{ fontWeight: 600, fontSize: "13px" }}>
+          Search or Scan Barcode / Name / Code / Brand / Model
+        </label>
+        <input
+          id="billing-barcode-search"
+          ref={scanInputRef}
+          autoFocus
+          value={search}
+          onChange={(e) => {
+            onSearchChange(e.target.value);
+            setHighlightIndex(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" && searchMatches.length > 0) {
+              e.preventDefault();
+              setHighlightIndex((prev) => Math.min(searchMatches.length - 1, prev + 1));
+              return;
+            }
+            if (e.key === "ArrowUp" && searchMatches.length > 0) {
+              e.preventDefault();
+              setHighlightIndex((prev) => Math.max(0, prev - 1));
+              return;
+            }
+            if (e.key === "Enter" && search.trim()) {
+              e.preventDefault();
+              const exactBarcodeOrCode = products.find(
+                (p) =>
+                  (p.barcode && p.barcode.toLowerCase() === search.trim().toLowerCase()) ||
+                  p.code.toLowerCase() === search.trim().toLowerCase()
+              );
+              if (exactBarcodeOrCode && onScanSubmit) {
+                onScanSubmit(search);
+                return;
               }
-            : undefined
-        }
-      />
+              const highlighted = searchMatches[highlightIndex] || searchMatches[0];
+              if (highlighted && highlighted.stock > 0) {
+                addIfInStock(highlighted);
+              } else if (onScanSubmit) {
+                onScanSubmit(search);
+              }
+            }
+          }}
+          placeholder="Scan barcode + Enter, or type product name, code, brand, model..."
+          style={{
+            fontSize: "15px",
+            padding: "12px 14px",
+            minHeight: "46px",
+            ...(scanFeedback
+              ? {
+                  borderColor: scanFeedback.kind === "success" ? "#16a34a" : "#dc2626",
+                  boxShadow:
+                    scanFeedback.kind === "success"
+                      ? "0 0 0 3px rgba(22, 163, 74, 0.25)"
+                      : "0 0 0 3px rgba(220, 38, 38, 0.25)",
+                }
+              : undefined),
+          }}
+        />
+
+        {search.trim().length > 0 && (
+          <div
+            role="listbox"
+            aria-label="Matching products"
+            style={{
+              marginTop: "6px",
+              border: "1px solid var(--border-color, #cbd5e1)",
+              borderRadius: "10px",
+              background: "var(--bg-card, #ffffff)",
+              boxShadow: "0 10px 25px rgba(15, 23, 42, 0.12)",
+              maxHeight: "340px",
+              overflowY: "auto",
+            }}
+          >
+            {searchMatches.length === 0 ? (
+              <div style={{ padding: "12px 14px", fontSize: "13px", color: "var(--text-secondary)" }}>
+                No matching products found.
+              </div>
+            ) : (
+              searchMatches.map((product, idx) => {
+                const outOfStock = product.stock <= 0;
+                const isHighlighted = idx === highlightIndex;
+                return (
+                  <button
+                    key={product.id}
+                    type="button"
+                    role="option"
+                    aria-selected={isHighlighted}
+                    disabled={outOfStock || savingBill}
+                    onMouseEnter={() => setHighlightIndex(idx)}
+                    onClick={() => addIfInStock(product)}
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "10px",
+                      padding: "10px 12px",
+                      border: "none",
+                      borderTop: idx > 0 ? "1px solid var(--border-color, #e2e8f0)" : "none",
+                      background: outOfStock
+                        ? "var(--bg-muted, #f8fafc)"
+                        : isHighlighted
+                          ? "var(--brand-soft, #eff6ff)"
+                          : "transparent",
+                      color: outOfStock ? "var(--text-secondary, #94a3b8)" : "var(--text-primary)",
+                      opacity: outOfStock ? 0.65 : 1,
+                      cursor: outOfStock ? "not-allowed" : "pointer",
+                      textAlign: "left",
+                    }}
+                  >
+                    <span style={{ minWidth: 0, flex: 1 }}>
+                      <strong style={{ display: "block", fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {product.name}
+                      </strong>
+                      <small style={{ display: "block", fontSize: "12px", color: "var(--text-secondary)" }}>
+                        {product.code}
+                        {product.brand ? ` · ${product.brand}` : ""}
+                        {product.model ? ` ${product.model}` : ""}
+                        {" · "}
+                        <span style={{ fontWeight: 600 }}>
+                          {outOfStock ? "Out of stock" : `Stock: ${product.stock}`}
+                        </span>
+                      </small>
+                    </span>
+                    <span style={{ textAlign: "right", flexShrink: 0 }}>
+                      <strong style={{ display: "block", fontSize: "14px" }}>{moneyInr(product.price)}</strong>
+                      <small
+                        style={{
+                          display: "inline-block",
+                          fontSize: "11px",
+                          padding: "1px 6px",
+                          borderRadius: "999px",
+                          background: "var(--bg-muted, #f1f5f9)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        {productGstChip(product)}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+
       {scanFeedback && (
         <div
           role="status"
           style={{
-            marginTop: "6px",
-            padding: "6px 10px",
-            borderRadius: "6px",
-            fontSize: "12px",
+            marginTop: "8px",
+            padding: "8px 12px",
+            borderRadius: "8px",
+            fontSize: "13px",
             fontWeight: 600,
             background: scanFeedback.kind === "success" ? "#dcfce7" : "#fee2e2",
             color: scanFeedback.kind === "success" ? "#166534" : "#991b1b",
@@ -105,205 +283,234 @@ export function ProductSelectorPanel({
         </div>
       )}
 
-      <div className="selection-divider">OR SELECT PRODUCT</div>
-
-      <div className="filter-grid">
-        <div>
-          <label>Brand</label>
-          <select
-            value={brand}
-            onChange={(e) => {
-              onBrandChange(e.target.value);
-              onModelChange("");
+      <div style={{ marginTop: "16px" }}>
+        <h3 style={{ margin: "0 0 10px", fontSize: "14px" }}>Quick add</h3>
+        {productsLoading ? (
+          <p style={{ fontSize: "13px", color: "var(--text-secondary)" }}>Loading products…</p>
+        ) : quickAddProducts.length === 0 ? (
+          <p style={{ fontSize: "13px", color: "var(--text-secondary)" }}>No active products available.</p>
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
+              gap: "10px",
             }}
           >
-            <option value="">All Brands</option>
-            {brands.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label>Mobile Model</label>
-          <select value={model} onChange={(e) => onModelChange(e.target.value)}>
-            <option value="">All Models</option>
-            {models.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-            {brand === "Universal" && <option>All Models</option>}
-          </select>
-        </div>
-
-        <div>
-          <label>Category</label>
-          <select value={category} onChange={(e) => onCategoryChange(e.target.value)}>
-            <option value="">All Categories</option>
-            {categories.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div className="demo-results">
-        <h3>
-          {productsLoading
-            ? "Loading Products..."
-            : `Available Products (${filteredProducts.length})`}
-        </h3>
-
-        {productsLoading ? (
-          <p>Please wait, loading products from database...</p>
-        ) : filteredProducts.length === 0 ? (
-          <p>No matching products found.</p>
-        ) : (
-          filteredProducts.map((product) => (
-            <button
-              className={`demo-product ${
-                selected?.code === product.code ? "selected-product" : ""
-              }`}
-              key={product.id}
-              disabled={savingBill}
-              onClick={() => onSelectProduct(product)}
-            >
-              <span>
-                <span style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                  {product.photo_url && (
-                    <img
-                      src={product.photo_url}
-                      alt={product.name}
-                      style={{
-                        width: "40px",
-                        height: "40px",
-                        borderRadius: "8px",
-                        objectFit: "cover",
-                        flexShrink: 0,
-                      }}
-                    />
-                  )}
-                  <span>
-                    <strong>{product.name}</strong>
-                    <small>
-                      {product.brand} &#8226; {product.model} &#8226; {product.code}
-                      {product.compatible_models ? ` · Fits: ${product.compatible_models}` : ""}
-                    </small>
-                  </span>
-                </span>
-
-                <span
-                  className="branch-availability"
+            {quickAddProducts.map((product) => {
+              const outOfStock = product.stock <= 0;
+              return (
+                <button
+                  key={product.id}
+                  type="button"
+                  disabled={outOfStock || savingBill}
+                  onClick={() => addIfInStock(product)}
                   style={{
-                    display: "block",
-                    marginTop: "8px",
+                    padding: "10px",
+                    borderRadius: "10px",
+                    border: "1px solid var(--border-color, #e2e8f0)",
+                    background: outOfStock ? "var(--bg-muted, #f8fafc)" : "var(--bg-card, #ffffff)",
+                    opacity: outOfStock ? 0.55 : 1,
+                    cursor: outOfStock ? "not-allowed" : "pointer",
                     textAlign: "left",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "4px",
+                    minHeight: "86px",
+                    justifyContent: "space-between",
                   }}
                 >
-                  <strong style={{ display: "block", marginBottom: "4px" }}>
-                    Branch-wise Stock:
-                  </strong>
-
-                  {branchStockLoadError ? (
-                    <small style={{ color: "red", display: "block" }}>
-                      Availability unavailable
+                  <div>
+                    <strong style={{ display: "block", fontSize: "13px", lineHeight: 1.3, color: "var(--text-primary)" }}>
+                      {product.name}
+                    </strong>
+                    <small style={{ fontSize: "11px", color: "var(--text-secondary)" }}>{product.code}</small>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px" }}>
+                    <strong style={{ fontSize: "13px", color: "var(--brand-primary, #2563eb)" }}>
+                      {moneyInr(product.price)}
+                    </strong>
+                    <small style={{ fontSize: "11px", color: outOfStock ? "#b91c1c" : "var(--text-secondary)" }}>
+                      {outOfStock ? "Out" : `${product.stock} left`}
                     </small>
-                  ) : branches.length === 0 ? (
-                    <small style={{ display: "block" }}>
-                      Branch availability is not available.
-                    </small>
-                  ) : (
-                    branches.map((branch) => {
-                      const stockRow = branchStock.find(
-                        (row) =>
-                          row.branch_id === branch.id &&
-                          row.product_id === product.id
-                      );
-
-                      return (
-                        <small key={branch.id} style={{ display: "block" }}>
-                          {branch.branch_code}: {stockRow?.quantity ?? 0}
-                          {branch.id === selectedBranch ? " (Billing Branch)" : ""}
-                        </small>
-                      );
-                    })
-                  )}
-                </span>
-              </span>
-
-              <span className="product-price">
-                &#8377;{product.price}
-                <small>Billing Stock: {product.stock}</small>
-              </span>
-            </button>
-          ))
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
 
-      {selected && (
-        <div className="selected-details">
-          <h3>Selected Product</h3>
-          <p>
-            <strong>{selected.name}</strong>
-          </p>
-          <p>Product Code: {selected.code}</p>
-          <p>Price: &#8377;{selected.price}</p>
-          <p>
-            <strong>Available Stock in Billing Branch:</strong> {selected.stock}
-          </p>
+      {browseOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Browse all products"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.55)",
+            zIndex: 80,
+            display: "flex",
+            justifyContent: "flex-end",
+          }}
+          onClick={() => setBrowseOpen(false)}
+        >
+          <div
+            style={{
+              width: "min(560px, 100vw)",
+              height: "100%",
+              background: "var(--bg-card, #ffffff)",
+              color: "var(--text-primary)",
+              padding: "18px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+              overflowY: "auto",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
+              <h3 style={{ margin: 0 }}>Browse All Products ({filteredProducts.length})</h3>
+              <button
+                type="button"
+                className="module-secondary"
+                onClick={() => setBrowseOpen(false)}
+              >
+                Close
+              </button>
+            </div>
 
-          <div className="branch-availability">
-            <p>
-              <strong>Branch-wise Availability:</strong>
-            </p>
-            {branchStockLoadError ? (
-              <p style={{ color: "red" }}>{branchStockLoadError}</p>
-            ) : branches.length === 0 ? (
-              <p>Branch availability is not available.</p>
-            ) : (
-              branches.map((branch) => {
-                const stockRow = branchStock.find(
-                  (row) =>
-                    row.branch_id === branch.id && row.product_id === selected.id
-                );
+            <div className="filter-grid">
+              <div>
+                <label>Brand</label>
+                <select
+                  value={brand}
+                  onChange={(e) => {
+                    onBrandChange(e.target.value);
+                    onModelChange("");
+                    setBrowsePage(1);
+                  }}
+                >
+                  <option value="">All Brands</option>
+                  {brands.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label>Model</label>
+                <select
+                  value={model}
+                  onChange={(e) => {
+                    onModelChange(e.target.value);
+                    setBrowsePage(1);
+                  }}
+                >
+                  <option value="">All Models</option>
+                  {models.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label>Category</label>
+                <select
+                  value={category}
+                  onChange={(e) => {
+                    onCategoryChange(e.target.value);
+                    setBrowsePage(1);
+                  }}
+                >
+                  <option value="">All Categories</option>
+                  {categories.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
 
-                return (
-                  <p key={branch.id}>
-                    {branch.branch_code} - {branch.branch_name}:{" "}
-                    <strong>{stockRow?.quantity ?? 0} available</strong>
-                  </p>
-                );
-              })
+            <div style={{ flex: 1, overflowY: "auto", display: "grid", gap: "8px", alignContent: "start" }}>
+              {browsePageItems.length === 0 ? (
+                <p style={{ color: "var(--text-secondary)", fontSize: "13px" }}>
+                  No products match these filters.
+                </p>
+              ) : (
+                browsePageItems.map((product) => {
+                  const outOfStock = product.stock <= 0;
+                  return (
+                    <button
+                      key={product.id}
+                      type="button"
+                      disabled={outOfStock || savingBill}
+                      onClick={() => {
+                        addIfInStock(product);
+                        setBrowseOpen(false);
+                      }}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "10px",
+                        padding: "10px 12px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--border-color, #e2e8f0)",
+                        background: outOfStock ? "var(--bg-muted, #f8fafc)" : "var(--bg-card, #ffffff)",
+                        opacity: outOfStock ? 0.6 : 1,
+                        cursor: outOfStock ? "not-allowed" : "pointer",
+                        textAlign: "left",
+                      }}
+                    >
+                      <span style={{ minWidth: 0 }}>
+                        <strong style={{ display: "block", fontSize: "14px" }}>{product.name}</strong>
+                        <small style={{ color: "var(--text-secondary)", fontSize: "12px" }}>
+                          {product.code}
+                          {product.brand ? ` · ${product.brand}` : ""}
+                          {product.category ? ` · ${product.category}` : ""}
+                        </small>
+                      </span>
+                      <span style={{ textAlign: "right", flexShrink: 0 }}>
+                        <strong style={{ display: "block" }}>{moneyInr(product.price)}</strong>
+                        <small style={{ color: outOfStock ? "#b91c1c" : "var(--text-secondary)", fontSize: "12px" }}>
+                          {outOfStock ? "Out of stock" : `Stock: ${product.stock}`} · {productGstChip(product)}
+                        </small>
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            {browseTotalPages > 1 && (
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "8px", borderTop: "1px solid var(--border-color)" }}>
+                <button
+                  type="button"
+                  className="module-secondary"
+                  disabled={safeBrowsePage <= 1}
+                  onClick={() => setBrowsePage((p) => Math.max(1, p - 1))}
+                >
+                  Previous
+                </button>
+                <span style={{ fontSize: "13px" }}>
+                  Page {safeBrowsePage} of {browseTotalPages}
+                </span>
+                <button
+                  type="button"
+                  className="module-secondary"
+                  disabled={safeBrowsePage >= browseTotalPages}
+                  onClick={() => setBrowsePage((p) => Math.min(browseTotalPages, p + 1))}
+                >
+                  Next
+                </button>
+              </div>
             )}
           </div>
-
-          <label>Quantity</label>
-          <input
-            type="number"
-            min="1"
-            max={selected.stock}
-            value={quantity}
-            onChange={(e) => onQuantityChange(e.target.value)}
-          />
-
-          <button
-            className="add-button"
-            onClick={onAddToBill}
-            disabled={
-              quantity === "" ||
-              !Number.isInteger(Number(quantity)) ||
-              Number(quantity) < 1 ||
-              Number(quantity) > selected.stock ||
-              savingBill
-            }
-          >
-            Add to Bill
-          </button>
         </div>
       )}
     </section>

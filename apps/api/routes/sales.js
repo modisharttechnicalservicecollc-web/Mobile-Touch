@@ -113,10 +113,10 @@ router.get("/:saleId/invoice", authenticate({ roles: ["owner", "admin", "staff"]
       (async () => {
         let br = await supabaseAdmin
           .from("branches")
-          .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings, instagram_url")
+          .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings, instagram_url, gst_registration_type")
           .eq("id", sale.branch_id)
           .maybeSingle();
-        if (br.error && (br.error.code === "42703" || /instagram_url/i.test(br.error.message || ""))) {
+        if (br.error && (br.error.code === "42703" || /instagram_url|gst_registration_type/i.test(br.error.message || ""))) {
           br = await supabaseAdmin
             .from("branches")
             .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings")
@@ -285,6 +285,14 @@ router.post(
         return sendError(res, {
           status: 400,
           message: "Branch is required.",
+        });
+      }
+
+      const hasOverride = Array.isArray(items) && items.some((item) => Boolean(item.gst_mode_override));
+      if (hasOverride && profile.role === "staff") {
+        return sendError(res, {
+          status: 403,
+          message: "Only owner or admin can override GST on a bill line.",
         });
       }
 

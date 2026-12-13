@@ -895,7 +895,11 @@ function AppShell() {
                   onSelectBranchId={profile.role === "owner" ? handleSelectBranch : undefined}
                 />
               ) : active === "Billing" ? (
-                <Billing userId={session.user.id} />
+                <Billing
+                  userId={session.user.id}
+                  selectedBranchId={profile.role === "owner" ? selectedBranchId : undefined}
+                  onSelectBranchId={profile.role === "owner" ? handleSelectBranch : undefined}
+                />
               ) : active === "Purchases" ? (
                 <Purchases
                   prefillReorder={prefillReorder}

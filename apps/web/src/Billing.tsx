@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import "./Billing.css";
 import { apiFetch } from "./lib/api";
 import { invalidateCache } from "./lib/clientCache";
+import { readLastSingleBranch } from "./lib/branchSelection";
 import { formatBusinessLongDate } from "./lib/dateTime";
 import { type SalePaymentMethod } from "./constants/paymentMethods";
 import { printInvoice } from "./components/billing/invoicePrint";
@@ -38,8 +39,8 @@ import { CustomerLookupCard } from "./components/billing/CustomerLookupCard";
 import { ProductSelectorPanel } from "./components/billing/ProductSelectorPanel";
 import type {
   Branch,
-  BranchStock,
   CartItem,
+  GstModeOverride,
   InvoiceBranch,
   Product,
   SavedSaleTotals,
@@ -51,7 +52,7 @@ type BillingCatalogResponse = {
   branch_id?: string;
   branches?: Branch[];
   products?: Product[];
-  branch_stock?: BranchStock[];
+  quick_add_product_ids?: string[];
   invoice_branch?: InvoiceBranch | null;
 };
 
@@ -65,21 +66,26 @@ type RecentBill = {
   invoice_date: string;
 };
 
-export default function Billing({ userId = "default" }: { userId?: string }) {
+export default function Billing({
+  userId = "default",
+  selectedBranchId,
+  onSelectBranchId,
+}: {
+  userId?: string;
+  selectedBranchId?: string;
+  onSelectBranchId?: (branchId: string) => void;
+}) {
   const { toast, confirm } = useFeedback();
   const [search, setSearch] = useState("");
   const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
   const [category, setCategory] = useState("");
-  const [selected, setSelected] = useState<Product | null>(null);
-  const [quantity, setQuantity] = useState("1");
   const [cart, setCart] = useState<CartItem[]>([]);
   const [editingQuantities, setEditingQuantities] = useState<Record<string, string>>({});
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [quickAddProductIds, setQuickAddProductIds] = useState<string[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
-  const [branchStock, setBranchStock] = useState<BranchStock[]>([]);
-  const [branchStockLoadError, setBranchStockLoadError] = useState("");
   const [selectedBranch, setSelectedBranch] = useState("");
   const [invoiceBranch, setInvoiceBranch] = useState<InvoiceBranch | null>(null);
   const [cashierName, setCashierName] = useState("");
@@ -125,10 +131,9 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
 
   const billNumber = "PENDING";
 
-  async function loadProducts(branchId: string) {
+  const loadProducts = useCallback(async (branchId: string) => {
     setProductsLoading(true);
     setProductLoadError("");
-    setSelected(null);
     setCart([]);
     setInvoiceBranch(null);
 
@@ -138,9 +143,8 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
       );
 
       setProducts(result.products || []);
+      setQuickAddProductIds(result.quick_add_product_ids || []);
       setBranches(result.branches || []);
-      setBranchStockLoadError("");
-      setBranchStock(result.branch_stock || []);
       setInvoiceBranch(result.invoice_branch || null);
       setUserRole(result.role || "");
       setCashierName(result.full_name || "");
@@ -152,12 +156,16 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
     } finally {
       setProductsLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     async function loadBillingData() {
       try {
-        const result = await apiFetch<BillingCatalogResponse>("/api/billing/catalog");
+        const preferredBranch = selectedBranchId || readLastSingleBranch();
+        const url = preferredBranch
+          ? `/api/billing/catalog?branch_id=${encodeURIComponent(preferredBranch)}`
+          : "/api/billing/catalog";
+        const result = await apiFetch<BillingCatalogResponse>(url);
         const branchId = result.branch_id;
 
         if (!branchId) {
@@ -169,8 +177,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
         setCashierName(result.full_name || "");
         setBranches(result.branches || []);
         setProducts(result.products || []);
-        setBranchStock(result.branch_stock || []);
-        setBranchStockLoadError("");
+        setQuickAddProductIds(result.quick_add_product_ids || []);
         setInvoiceBranch(result.invoice_branch || null);
         setProductLoadError("");
 
@@ -203,7 +210,24 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
     }
 
     void loadBillingData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
+
+  useEffect(() => {
+    if (
+      userRole === "owner" &&
+      selectedBranchId &&
+      branches.some((b) => b.id === selectedBranchId) &&
+      selectedBranchId !== selectedBranch
+    ) {
+      const timer = window.setTimeout(() => {
+        setSelectedBranch(selectedBranchId);
+        void loadProducts(selectedBranchId);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [userRole, selectedBranchId, branches, selectedBranch, loadProducts]);
 
   useEffect(() => {
     if (!draftReadyRef.current || !selectedBranch) return;
@@ -311,13 +335,20 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
   );
   const effectiveDiscountPercent =
     subtotal > 0 ? (previewDiscount / subtotal) * 100 : 0;
+  const branchGstType =
+    invoiceBranch?.gst_registration_type ||
+    branches.find((b) => b.id === selectedBranch)?.gst_registration_type ||
+    "regular";
+  const effectiveGstEnabled = gstEnabled && branchGstType === "regular";
+  const canOverrideGst = userRole === "owner" || userRole === "admin";
+
   const discountAmount = calculateDiscountAmount(
     subtotal,
     discountApplied,
     discountMode,
     enteredDiscount
   );
-  const billBreakdown = calculateBillBreakdown(cart, discountAmount, gstEnabled);
+  const billBreakdown = calculateBillBreakdown(cart, discountAmount, effectiveGstEnabled);
   const gstAmount = billBreakdown.gstTotal;
   const finalTotal = billBreakdown.grandTotal;
 
@@ -423,30 +454,27 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
     }
   }
 
-  function addToBill() {
-    const qty = Number(quantity);
-
-    if (!selected || !Number.isInteger(qty) || qty < 1 || qty > selected.stock) {
-      toast.error("Please enter a valid quantity.");
+  function quickAddProduct(product: Product) {
+    if (product.stock < 1) {
+      toast.error(`Out of stock: ${product.name}`);
       return;
     }
 
-    const existing = cart.find((item) => item.product.code === selected.code);
-
-    if (existing && existing.quantity + qty > selected.stock) {
-      toast.error("Available stock is not sufficient.");
+    const existing = cart.find((item) => item.product.code === product.code);
+    if (existing && existing.quantity + 1 > product.stock) {
+      toast.error(`Available stock is not sufficient for ${product.name}.`);
       return;
     }
 
     if (existing) {
       setCart((previous) =>
         previous.map((item) =>
-          item.product.code === selected.code
+          item.product.code === product.code
             ? {
                 ...item,
-                quantity: item.quantity + qty,
+                quantity: item.quantity + 1,
                 serialNumbers: Array.from(
-                  { length: item.quantity + qty },
+                  { length: item.quantity + 1 },
                   (_, index) =>
                     item.serialNumbers?.[index] ??
                     (index === 0 ? item.serialNumber : "")
@@ -459,8 +487,8 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
       setCart((previous) => [
         ...previous,
         {
-          product: selected,
-          quantity: qty,
+          product,
+          quantity: 1,
           warranty: false,
           serialNumber: "",
           serialNumbers: [],
@@ -468,8 +496,6 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
       ]);
     }
 
-    setSelected(null);
-    setQuantity("1");
     setDiscountApplied(false);
   }
 
@@ -626,6 +652,16 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
     );
   }
 
+  function updateGstOverride(code: string, override: GstModeOverride | null) {
+    setCart((previous) =>
+      previous.map((item) =>
+        item.product.code === code
+          ? { ...item, gst_mode_override: override }
+          : item
+      )
+    );
+  }
+
   function removeFromBill(code: string) {
     setCart((previous) => previous.filter((item) => item.product.code !== code));
 
@@ -750,7 +786,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
     const snapshotCustomerMobile = customerMobile;
     const snapshotAddress = address;
     const snapshotPaymentMethod = paymentMethod;
-    const snapshotGstEnabled = gstEnabled;
+    const snapshotGstEnabled = effectiveGstEnabled;
     const snapshotGstRate = gstRate;
     const snapshotSubtotal = subtotal;
     const snapshotDiscountAmount = discountAmount;
@@ -789,6 +825,9 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
             serial_numbers: item.warranty
               ? item.serialNumbers.map((serial) => serial.trim())
               : [],
+            ...(canOverrideGst && item.gst_mode_override
+              ? { gst_mode_override: item.gst_mode_override }
+              : {}),
           })),
         }),
       });
@@ -885,6 +924,14 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
             <strong>Invoice Number:</strong> Generated automatically when bill is saved.
           </p>
 
+          <p>
+            <strong>Billing Branch:</strong>{" "}
+            {(() => {
+              const b = branches.find((branch) => branch.id === selectedBranch);
+              return b ? `${b.branch_name} (${b.branch_code})` : "Loading…";
+            })()}
+          </p>
+
           {branches.length > 0 && userRole !== "staff" && (
             <div>
               <label>Billing Branch</label>
@@ -894,6 +941,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
                 onChange={async (e) => {
                   const branchId = e.target.value;
                   setSelectedBranch(branchId);
+                  onSelectBranchId?.(branchId);
                   await loadProducts(branchId);
                 }}
               >
@@ -1029,26 +1077,17 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
           brands={brands}
           models={models}
           categories={categories}
+          products={products}
           filteredProducts={filteredProducts}
-          selected={selected}
-          quantity={quantity}
+          quickAddProductIds={quickAddProductIds}
           productsLoading={productsLoading}
           savingBill={savingBill}
-          branches={branches}
-          branchStock={branchStock}
-          branchStockLoadError={branchStockLoadError}
-          selectedBranch={selectedBranch}
           onSearchChange={setSearch}
           onScanSubmit={handleBarcodeScan}
           onBrandChange={setBrand}
           onModelChange={setModel}
           onCategoryChange={setCategory}
-          onSelectProduct={(product) => {
-            setSelected(product);
-            setQuantity("1");
-          }}
-          onQuantityChange={setQuantity}
-          onAddToBill={addToBill}
+          onQuickAddProduct={quickAddProduct}
         />
 
         <section className="cart-panel" id="billing-cart-panel">
@@ -1073,6 +1112,8 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
           <BillingCart
             cart={cart}
             editingQuantities={editingQuantities}
+            gstEnabled={effectiveGstEnabled}
+            canOverrideGst={canOverrideGst}
             onQuantityDraftChange={(productCode, value) =>
               setEditingQuantities((previous) => ({
                 ...previous,
@@ -1082,6 +1123,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
             onUpdateCartQuantity={updateCartQuantity}
             onUpdateWarranty={updateWarranty}
             onUpdateSerialNumber={updateSerialNumber}
+            onUpdateGstOverride={updateGstOverride}
             onRemoveFromBill={removeFromBill}
           />
 
@@ -1092,7 +1134,8 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
             discountApplied={discountApplied}
             discountAmount={discountAmount}
             effectiveDiscountPercent={effectiveDiscountPercent}
-            gstEnabled={gstEnabled}
+            gstEnabled={effectiveGstEnabled}
+            branchGstType={branchGstType}
             gstAmount={gstAmount}
             taxableTotal={billBreakdown.taxableTotal}
             hasInclusiveItems={billBreakdown.hasInclusiveItems}

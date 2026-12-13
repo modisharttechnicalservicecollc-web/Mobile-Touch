@@ -121,3 +121,22 @@ test("calculateBillBreakdown Non-GST bill keeps listed prices with 0 GST", () =>
   assert.equal(res.rateSummary.length, 0);
   assert.equal(res.hasInclusiveItems, false);
 });
+
+test("calculateBillBreakdown applies per-line GST mode overrides (inclusive / exclusive / none)", () => {
+  const inclLine = item(118, 1, 18, false);
+  inclLine.gst_mode_override = "inclusive";
+  const noneLine = item(100, 1, 18, false);
+  noneLine.gst_mode_override = "none";
+  const exclLine = item(100, 1, 18, true);
+  exclLine.gst_mode_override = "exclusive";
+
+  const res = calculateBillBreakdown([inclLine, noneLine, exclLine], 0, true);
+  // inclLine: 118 incl -> taxable 100, gst 18, total 118
+  // noneLine: 100 none -> taxable 100, gst 0, total 100
+  // exclLine: 100 excl -> taxable 100, gst 18, total 118
+  assert.equal(res.taxableTotal, 300);
+  assert.equal(res.gstTotal, 36);
+  assert.equal(res.grandTotal, 336);
+  assert.equal(res.lines[1].gstAmount, 0);
+  assert.equal(res.lines[1].gstRate, 0);
+});

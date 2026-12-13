@@ -253,7 +253,7 @@ export default function Purchases({
     }
 
     void initialize();
-  }, [onConsumePrefill, prefillReorder]);
+  }, [onConsumePrefill, prefillReorder, selectedBranchId]);
 
   async function changeBranch(id: string) {
     try {

@@ -671,19 +671,35 @@ export default function Dashboard({
             <h2>Top Selling Products</h2>
             <p>Top 5 items by quantity sold</p>
           </div>
-          <div className="segmented-control" role="tablist" aria-label="Top products range">
-            {(["today", "week"] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                role="tab"
-                aria-selected={topTab === tab}
-                className={`segmented-btn ${topTab === tab ? "active" : ""}`}
-                onClick={() => setTopTab(tab)}
-              >
-                {tab === "today" ? "Today" : "This Week"}
-              </button>
-            ))}
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+            <div className="segmented-control" role="tablist" aria-label="Top products range">
+              {(["today", "week"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={topTab === tab}
+                  className={`segmented-btn ${topTab === tab ? "active" : ""}`}
+                  onClick={() => setTopTab(tab)}
+                >
+                  {tab === "today" ? "Today" : "This Week"}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                try {
+                  sessionStorage.setItem("mt_tab_reports", "products");
+                } catch {
+                  // ignore storage errors
+                }
+                onNavigate("Reports");
+              }}
+            >
+              View All →
+            </button>
           </div>
         </div>
 
@@ -705,7 +721,7 @@ export default function Dashboard({
                 </tr>
               </thead>
               <tbody>
-                {topProductsList.map((item) => (
+                {topProductsList.slice(0, 5).map((item) => (
                   <tr key={item.product_id}>
                     <td><strong>{item.product_name}</strong></td>
                     <td>{item.product_code || "—"}</td>
@@ -789,7 +805,7 @@ export default function Dashboard({
                   </tr>
                 </thead>
                 <tbody>
-                  {data.recentSales.map((sale) => {
+                  {data.recentSales.slice(0, 5).map((sale) => {
                     const isCancelled = sale.status === "cancelled";
                     return (
                       <tr key={sale.id}>
@@ -825,6 +841,20 @@ export default function Dashboard({
               <h2>Low Stock Alerts</h2>
               <p>Products at or below threshold</p>
             </div>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                try {
+                  sessionStorage.setItem("mt_tab_inventory", "low_stock");
+                } catch {
+                  // ignore storage errors
+                }
+                onNavigate("Inventory & Stock");
+              }}
+            >
+              View All →
+            </button>
           </div>
 
           {loading ? (
@@ -844,7 +874,7 @@ export default function Dashboard({
                   </tr>
                 </thead>
                 <tbody>
-                  {data.lowStockItems.map((item) => {
+                  {data.lowStockItems.slice(0, 5).map((item) => {
                     const isOut = item.quantity <= 0;
                     return (
                       <tr key={`${item.branch_id}-${item.product_id}`}>

@@ -42,6 +42,7 @@ type SharedBranch = {
   address: string | null;
   phone: string | null;
   gst_number: string | null;
+  gst_registration_type?: "regular" | "composition" | "unregistered" | null;
   logo_url: string | null;
   instagram_url?: string | null;
   invoice_settings?: {
@@ -399,7 +400,7 @@ export default function PublicBillView({
             <span>Discount</span>
             <strong>- {money(sale.discount_amount)}</strong>
           </div>
-          {sale.gst_enabled && (
+          {sale.gst_enabled && (branch?.gst_registration_type || "regular") === "regular" && (
             <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 0" }}>
               <span>{hasSavedGstRate ? `GST (${Number(sale.gst_rate)}%)` : "Total GST"}</span>
               <strong>{money(sale.gst_amount)}</strong>
@@ -421,7 +422,13 @@ export default function PublicBillView({
           </div>
         </div>
 
-        {sale.gst_enabled && (() => {
+        {branch?.gst_registration_type === "composition" && (
+          <p style={{ margin: "10px 0 0", fontSize: "12px", color: "#526277" }}>
+            Composition taxable person, not eligible to collect tax on supplies
+          </p>
+        )}
+
+        {sale.gst_enabled && (branch?.gst_registration_type || "regular") === "regular" && (() => {
           const gstLines = items
             .filter(
               (item) =>

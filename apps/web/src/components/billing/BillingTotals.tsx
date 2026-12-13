@@ -22,6 +22,7 @@ type BillingTotalsProps = {
   discountAmount: number;
   effectiveDiscountPercent: number;
   gstEnabled: boolean;
+  branchGstType?: "regular" | "composition" | "unregistered";
   gstAmount: number;
   taxableTotal: number;
   hasInclusiveItems: boolean;
@@ -48,6 +49,7 @@ export function BillingTotals({
   discountAmount,
   effectiveDiscountPercent,
   gstEnabled,
+  branchGstType = "regular",
   gstAmount,
   taxableTotal,
   hasInclusiveItems,
@@ -111,27 +113,49 @@ export function BillingTotals({
 
       <div className="gst-section">
         <h3>Bill Tax Mode</h3>
-        <div className="segmented-control" role="group" aria-label="GST bill switch">
-          <button
-            type="button"
-            className={gstEnabled ? "active" : ""}
-            onClick={() => onGstEnabledChange(true)}
+        {branchGstType !== "regular" ? (
+          <div
+            style={{
+              padding: "8px 10px",
+              borderRadius: "8px",
+              background: "var(--bg-muted, #f1f5f9)",
+              fontSize: "12px",
+              color: "var(--text-secondary)",
+            }}
           >
-            GST Bill
-          </button>
-          <button
-            type="button"
-            className={!gstEnabled ? "active" : ""}
-            onClick={() => onGstEnabledChange(false)}
-          >
-            Non-GST Bill
-          </button>
-        </div>
-        <small style={{ display: "block", marginTop: "6px", color: "var(--text-secondary)" }}>
-          {gstEnabled
-            ? "Uses each product's saved GST rate and inclusive/exclusive pricing."
-            : "Non-GST bill: no GST lines shown; customers pay listed product prices."}
-        </small>
+            <strong>Bill of Supply</strong>{" "}
+            ({branchGstType === "composition" ? "Composition dealer" : "Not GST registered"}) — ₹0.00 GST.
+            {branchGstType === "composition" && (
+              <div style={{ marginTop: "4px" }}>
+                Composition taxable person, not eligible to collect tax on supplies.
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="segmented-control" role="group" aria-label="GST bill switch">
+              <button
+                type="button"
+                className={gstEnabled ? "active" : ""}
+                onClick={() => onGstEnabledChange(true)}
+              >
+                GST Bill
+              </button>
+              <button
+                type="button"
+                className={!gstEnabled ? "active" : ""}
+                onClick={() => onGstEnabledChange(false)}
+              >
+                Non-GST Bill
+              </button>
+            </div>
+            <small style={{ display: "block", marginTop: "6px", color: "var(--text-secondary)" }}>
+              {gstEnabled
+                ? "Uses each product's saved GST rate and inclusive/exclusive pricing."
+                : "Non-GST bill: no GST lines shown; customers pay listed product prices."}
+            </small>
+          </>
+        )}
       </div>
 
       <div className="bill-summary">
