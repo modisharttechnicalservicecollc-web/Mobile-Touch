@@ -9,6 +9,9 @@ const {
   computePaymentSplit,
   computeGrossProfit,
   buildSalesChartSeries,
+  buildKpiSparklines,
+  buildTopSellingProducts,
+  buildSalesVsProfitSeries,
 } = require("../utils/dashboardMetrics");
 const { sanitizeSearchQuery } = require("../routes/search");
 
@@ -97,6 +100,101 @@ test("dashboardMetrics: buildSalesChartSeries buckets daily, weekly, monthly in 
   assert.equal(chart.daily[chart.daily.length - 1].sales, 1200);
   assert.equal(chart.weekly[chart.weekly.length - 1].sales, 1200);
   assert.equal(chart.monthly[chart.monthly.length - 1].sales, 1200);
+});
+
+test("dashboardMetrics: buildTopSellingProducts returns top 5 by quantity for today and week, excluding cancelled", () => {
+  const sales = [
+    // Today (2026-12-11 IST)
+    {
+      status: "completed",
+      invoice_date: "2026-12-11T06:00:00.000Z",
+      sale_items: [
+        { product_id: "p1", quantity: 3, selling_price: 1000, line_total: 3000, products: { product_code: "C1", product_name: "Case" } },
+        { product_id: "p2", quantity: 1, selling_price: 50000, line_total: 50000, products: { product_code: "P2", product_name: "Phone" } },
+      ],
+    },
+    // Earlier this week (2026-12-08 IST)
+    {
+      status: "completed",
+      invoice_date: "2026-12-08T08:00:00.000Z",
+      sale_items: [
+        { product_id: "p2", quantity: 4, selling_price: 50000, line_total: 200000, products: { product_code: "P2", product_name: "Phone" } },
+        { product_id: "p3", quantity: 2, selling_price: 500, line_total: 1000, products: { product_code: "C3", product_name: "Cable" } },
+        { product_id: "p4", quantity: 2, selling_price: 800, line_total: 1600, products: { product_code: "C4", product_name: "Charger" } },
+        { product_id: "p5", quantity: 1, selling_price: 300, line_total: 300, products: { product_code: "C5", product_name: "Glass" } },
+        { product_id: "p6", quantity: 1, selling_price: 200, line_total: 200, products: { product_code: "C6", product_name: "Pin" } },
+      ],
+    },
+    // Cancelled today (must be excluded)
+    {
+      status: "cancelled",
+      invoice_date: "2026-12-11T09:00:00.000Z",
+      sale_items: [
+        { product_id: "p1", quantity: 99, selling_price: 1000, line_total: 99000, products: { product_code: "C1", product_name: "Case" } },
+      ],
+    },
+  ];
+
+  const top = buildTopSellingProducts(sales, "2026-12-11", "Asia/Kolkata");
+  assert.equal(top.today.length, 2);
+  assert.equal(top.today[0].product_code, "C1");
+  assert.equal(top.today[0].quantity, 3);
+  assert.equal(top.today[0].amount, 3000);
+
+  assert.equal(top.week.length, 5);
+  assert.equal(top.week[0].product_code, "P2");
+  assert.equal(top.week[0].quantity, 5);
+  assert.equal(top.week[0].amount, 250000);
+  assert.equal(top.week[1].product_code, "C1");
+  assert.equal(top.week[1].quantity, 3);
+});
+
+test("dashboardMetrics: buildSalesVsProfitSeries & buildKpiSparklines apply cost-price rule in BUSINESS_TIMEZONE", () => {
+  const costs = new Map([
+    [`${BRANCH_A}:p1`, 600],
+  ]);
+  const sales = [
+    {
+      branch_id: BRANCH_A,
+      status: "completed",
+      payment_method: "cash",
+      subtotal: 1000,
+      discount_amount: 100,
+      grand_total: 900,
+      // 2026-12-11 00:30 IST -> Dec 2026 in IST
+      invoice_date: "2026-12-10T19:00:00.000Z",
+      sale_items: [{ product_id: "p1", quantity: 1, selling_price: 1000, line_total: 1000 }],
+    },
+    {
+      branch_id: BRANCH_A,
+      status: "completed",
+      payment_method: "upi",
+      subtotal: 500,
+      discount_amount: 0,
+      grand_total: 500,
+      // Unknown cost item -> excluded from profit, included in sales
+      invoice_date: "2026-12-11T05:00:00.000Z",
+      sale_items: [{ product_id: "p-unknown", quantity: 1, selling_price: 500, line_total: 500 }],
+    },
+  ];
+
+  const series = buildSalesVsProfitSeries(sales, "2026-12-11", costs, "Asia/Kolkata");
+  assert.equal(series.length, 6);
+  const currentMonth = series[series.length - 1];
+  assert.equal(currentMonth.key, "2026-12");
+  assert.equal(currentMonth.sales, 1400);
+  assert.equal(currentMonth.profit, 300); // 900 - 600
+  assert.equal(currentMonth.excludedItemCount, 1);
+
+  const ownerSpark = buildKpiSparklines(sales, "2026-12-11", costs, true, "Asia/Kolkata");
+  assert.equal(ownerSpark.sales.length, 7);
+  assert.equal(ownerSpark.sales[6], 1400);
+  assert.equal(ownerSpark.bills[6], 2);
+  assert.equal(ownerSpark.cash[6], 900);
+  assert.equal(ownerSpark.profit[6], 300);
+
+  const adminSpark = buildKpiSparklines(sales, "2026-12-11", costs, false, "Asia/Kolkata");
+  assert.equal(adminSpark.profit, null);
 });
 
 test("sanitizeSearchQuery strips PostgREST filter metacharacters", () => {

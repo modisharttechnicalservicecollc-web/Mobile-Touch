@@ -12,6 +12,9 @@ const {
   computePaymentSplit,
   computeGrossProfit,
   buildSalesChartSeries,
+  buildKpiSparklines,
+  buildTopSellingProducts,
+  buildSalesVsProfitSeries,
 } = require("../utils/dashboardMetrics");
 
 function isTimestamp(value) {
@@ -99,6 +102,9 @@ async function loadNativeDashboard(profile, from, to) {
     excludedProfitItemCount: 0,
     yesterdayComparison: { salesPct: 0, billsPct: 0, cashPct: 0, profitPct: profile.role === "owner" ? 0 : null },
     paymentSplit: { cash: 0, upi: 0, card: 0, other: 0 },
+    kpiSparklines: { sales: [], bills: [], cash: [], profit: profile.role === "owner" ? [] : null },
+    topProducts: { today: [], week: [] },
+    salesVsProfit: [],
     salesChart: { daily: [], weekly: [], monthly: [] },
     branchComparison: [],
     branches: [],
@@ -172,7 +178,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
         sixMonthsStart,
         to,
         branchFilter,
-        "id, branch_id, grand_total, status, invoice_date"
+        "id, branch_id, subtotal, discount_amount, grand_total, payment_method, status, invoice_date, sale_items(product_id, quantity, selling_price, line_total, products(product_code, product_name))"
       ),
       (() => {
         let query = supabaseAdmin
@@ -322,7 +328,13 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
       (row) => Math.abs(Number(row.variance || 0)) > 0.009
     );
 
-    const salesChart = buildSalesChartSeries(chartSalesRows, todayDate, getBusinessTimeZone());
+    const tz = getBusinessTimeZone();
+    const salesChart = buildSalesChartSeries(chartSalesRows, todayDate, tz);
+    const kpiSparklines = buildKpiSparklines(chartSalesRows, todayDate, costByProductBranch, isOwner, tz);
+    const topProducts = buildTopSellingProducts(chartSalesRows, todayDate, tz);
+    const salesVsProfit = isOwner
+      ? buildSalesVsProfitSeries(chartSalesRows, todayDate, costByProductBranch, tz)
+      : [];
 
     return sendSuccess(res, {
       message: "Dashboard loaded.",
@@ -334,6 +346,9 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
         excludedProfitItemCount: todayProfitInfo.excludedItemCount,
         yesterdayComparison,
         paymentSplit,
+        kpiSparklines,
+        topProducts,
+        salesVsProfit,
         salesChart,
         branchComparison,
         branches: profile.role === "owner" ? activeBranches : [],

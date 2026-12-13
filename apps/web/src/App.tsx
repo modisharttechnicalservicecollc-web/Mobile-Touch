@@ -122,6 +122,13 @@ function AppShell() {
     return "light";
   });
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("mt_sidebar_collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const [branches, setBranches] = useState<BranchOption[]>([]);
@@ -145,6 +152,14 @@ function AppShell() {
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("mt_theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("mt_sidebar_collapsed", String(sidebarCollapsed));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [sidebarCollapsed]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -420,13 +435,22 @@ function AppShell() {
           />
         )}
 
-        <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
+        <aside className={`sidebar ${sidebarOpen ? "open" : ""} ${sidebarCollapsed ? "collapsed" : ""}`}>
           <div className="brand">
             <BrandLogo logoUrl={branding.logo_url} shopName={branding.shop_name} size={40} />
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="brand-text" style={{ flex: 1, minWidth: 0 }}>
               <h2>{branding.shop_name}</h2>
               <span>Shop Management</span>
             </div>
+            <button
+              type="button"
+              className="sidebar-collapse-btn"
+              aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              onClick={() => setSidebarCollapsed((c) => !c)}
+            >
+              {sidebarCollapsed ? "»" : "«"}
+            </button>
             <button
               type="button"
               className="sidebar-close-btn"
@@ -445,10 +469,11 @@ function AppShell() {
                   <button
                     key={item.name}
                     className={`menu-item ${active === item.name ? "active" : ""}`}
+                    title={item.label}
                     onClick={() => handleNavigate(item.name)}
                   >
                     <span className="menu-icon">{item.icon}</span>
-                    {item.label}
+                    <span className="menu-item-text">{item.label}</span>
                   </button>
                 ))}
               </div>

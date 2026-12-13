@@ -79,6 +79,20 @@ type LowStockItem = {
 };
 
 type ChartPoint = { label: string; sales: number; bills: number };
+type TopProductRow = {
+  product_id: string;
+  product_code: string;
+  product_name: string;
+  quantity: number;
+  amount: number;
+};
+type SalesVsProfitPoint = {
+  key: string;
+  label: string;
+  sales: number;
+  profit: number;
+  excludedItemCount: number;
+};
 type BranchComparisonRow = {
   branch_id: string;
   branch_code: string;
@@ -101,6 +115,17 @@ type DashboardData = {
     profitPct: number | null;
   };
   paymentSplit: Record<string, number>;
+  kpiSparklines: {
+    sales: number[];
+    bills: number[];
+    cash: number[];
+    profit: number[] | null;
+  };
+  topProducts: {
+    today: TopProductRow[];
+    week: TopProductRow[];
+  };
+  salesVsProfit: SalesVsProfitPoint[];
   salesChart: {
     daily: ChartPoint[];
     weekly: ChartPoint[];
@@ -126,6 +151,9 @@ const initialData: DashboardData = {
   excludedProfitItemCount: 0,
   yesterdayComparison: { salesPct: 0, billsPct: 0, cashPct: 0, profitPct: null },
   paymentSplit: { cash: 0, upi: 0, card: 0, other: 0 },
+  kpiSparklines: { sales: [], bills: [], cash: [], profit: null },
+  topProducts: { today: [], week: [] },
+  salesVsProfit: [],
   salesChart: { daily: [], weekly: [], monthly: [] },
   branchComparison: [],
   alerts: { latestCashVariance: null },
@@ -136,6 +164,38 @@ const initialData: DashboardData = {
   lowStockCount: 0,
   lowStockItems: [],
 };
+
+function KpiSparkline({ values, color }: { values: number[]; color: string }) {
+  if (!values || values.length < 2) return null;
+  const min = Math.min(...values, 0);
+  const max = Math.max(...values, min + 1);
+  const span = Math.max(1, max - min);
+  const coords = values.map((val, idx) => {
+    const x = (idx / (values.length - 1)) * 100;
+    const y = 24 - ((val - min) / span) * 20;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const linePoints = coords.join(" ");
+  const areaPoints = `0,27 ${linePoints} 100,27`;
+  return (
+    <svg
+      className="kpi-sparkline"
+      viewBox="0 0 100 28"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      <polygon points={areaPoints} fill={color} fillOpacity="0.14" />
+      <polyline
+        points={linePoints}
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 const money = (amount: number) =>
   new Intl.NumberFormat("en-IN", {
@@ -175,6 +235,7 @@ export default function Dashboard({
 }) {
   const [data, setData] = useState<DashboardData>(initialData);
   const [chartTab, setChartTab] = useState<"daily" | "weekly" | "monthly">("daily");
+  const [topTab, setTopTab] = useState<"today" | "week">("today");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -212,6 +273,9 @@ export default function Dashboard({
           excludedProfitItemCount: Number(result.excludedProfitItemCount || 0),
           yesterdayComparison: result.yesterdayComparison || initialData.yesterdayComparison,
           paymentSplit: result.paymentSplit || initialData.paymentSplit,
+          kpiSparklines: result.kpiSparklines || initialData.kpiSparklines,
+          topProducts: result.topProducts || initialData.topProducts,
+          salesVsProfit: result.salesVsProfit || [],
           salesChart: result.salesChart || initialData.salesChart,
           branchComparison: result.branchComparison || [],
           alerts: result.alerts || { latestCashVariance: null },
@@ -247,7 +311,9 @@ export default function Dashboard({
         format: money,
         pct: data.yesterdayComparison.salesPct,
         icon: "₹",
-        color: "blue",
+        color: "green",
+        sparkColor: "#16a34a",
+        sparkline: data.kpiSparklines.sales || [],
         note: "",
       },
       {
@@ -256,7 +322,9 @@ export default function Dashboard({
         format: formatInt,
         pct: data.yesterdayComparison.billsPct,
         icon: "▣",
-        color: "green",
+        color: "blue",
+        sparkColor: "#2563eb",
+        sparkline: data.kpiSparklines.bills || [],
         note: "",
       },
       {
@@ -266,6 +334,8 @@ export default function Dashboard({
         pct: data.yesterdayComparison.cashPct,
         icon: "₹",
         color: "orange",
+        sparkColor: "#d97706",
+        sparkline: data.kpiSparklines.cash || [],
         note: "",
       },
     ];
@@ -278,6 +348,8 @@ export default function Dashboard({
         pct: data.yesterdayComparison.profitPct,
         icon: "↗",
         color: "purple",
+        sparkColor: "#7c3aed",
+        sparkline: data.kpiSparklines.profit || [],
         note:
           data.excludedProfitItemCount > 0
             ? `Profit excludes ${data.excludedProfitItemCount} ${
@@ -289,6 +361,16 @@ export default function Dashboard({
 
     return base;
   }, [data, role]);
+
+  const topProductsList = data.topProducts[topTab] || [];
+  const maxSalesVsProfit = Math.max(
+    1,
+    ...(data.salesVsProfit || []).flatMap((pt) => [pt.sales, Math.max(0, pt.profit)])
+  );
+  const totalExcludedMonthlyProfit = (data.salesVsProfit || []).reduce(
+    (sum, pt) => sum + Number(pt.excludedItemCount || 0),
+    0
+  );
 
   const chartSeries = data.salesChart[chartTab] || [];
   const maxChartSales = Math.max(1, ...chartSeries.map((pt) => pt.sales));
@@ -358,6 +440,7 @@ export default function Dashboard({
               <AnimatedKpiValue target={stat.numericValue} format={stat.format} />
             )}
             <PctBadge pct={stat.pct} />
+            {!loading && <KpiSparkline values={stat.sparkline} color={stat.sparkColor} />}
             {stat.note && (
               <small style={{ display: "block", marginTop: "6px", fontSize: "11px" }}>
                 {stat.note}
@@ -452,6 +535,110 @@ export default function Dashboard({
           )}
         </section>
       </div>
+
+      {role === "owner" && (
+        <section className="card" style={{ marginBottom: "18px" }}>
+          <div className="card-header">
+            <div>
+              <h2>Sales vs Profit (Last 6 Months)</h2>
+              <p>
+                Monthly completed sales vs gross profit in business timezone
+                {totalExcludedMonthlyProfit > 0
+                  ? ` · excludes ${totalExcludedMonthlyProfit} ${
+                      totalExcludedMonthlyProfit === 1 ? "item" : "items"
+                    } without cost price`
+                  : ""}
+              </p>
+            </div>
+            <div className="svp-legend">
+              <span><i className="svp-dot svp-dot-sales" />Sales</span>
+              <span><i className="svp-dot svp-dot-profit" />Gross Profit</span>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="skeleton" style={{ height: "160px" }} />
+          ) : data.salesVsProfit.length === 0 ? (
+            <div className="empty-state">No monthly sales history yet.</div>
+          ) : (
+            <div className="chart-bars svp-bars">
+              {data.salesVsProfit.map((pt) => {
+                const salesH = Math.max(4, Math.round((pt.sales / maxSalesVsProfit) * 100));
+                const profitH = Math.max(
+                  4,
+                  Math.round((Math.max(0, pt.profit) / maxSalesVsProfit) * 100)
+                );
+                return (
+                  <div
+                    key={pt.key}
+                    className="chart-bar-col"
+                    title={`${pt.label}: Sales ${money(pt.sales)} · Profit ${money(pt.profit)}`}
+                  >
+                    <div className="svp-pair">
+                      <div className="svp-bar-sales" style={{ height: `${salesH}%` }} />
+                      <div className="svp-bar-profit" style={{ height: `${profitH}%` }} />
+                    </div>
+                    <span className="chart-bar-label">{pt.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      <section className="card" style={{ marginBottom: "18px" }}>
+        <div className="card-header">
+          <div>
+            <h2>Top Selling Products</h2>
+            <p>Top 5 items by quantity sold</p>
+          </div>
+          <div style={{ display: "flex", gap: "6px" }}>
+            {(["today", "week"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                className={topTab === tab ? "module-primary" : "module-secondary"}
+                style={{ padding: "5px 10px", fontSize: "12px" }}
+                onClick={() => setTopTab(tab)}
+              >
+                {tab === "today" ? "Today" : "This Week"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {loading ? (
+          <TableSkeleton rows={4} />
+        ) : topProductsList.length === 0 ? (
+          <div className="empty-state">
+            No product sales recorded for {topTab === "today" ? "today" : "this week"}.
+          </div>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>Code</th>
+                  <th>Qty Sold</th>
+                  <th>Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topProductsList.map((item) => (
+                  <tr key={item.product_id}>
+                    <td><strong>{item.product_name}</strong></td>
+                    <td>{item.product_code || "—"}</td>
+                    <td>{item.quantity.toLocaleString("en-IN")}</td>
+                    <td><strong>{money(item.amount)}</strong></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       {role === "owner" && data.branchComparison.length > 0 && (
         <section className="card" style={{ marginBottom: "18px" }}>

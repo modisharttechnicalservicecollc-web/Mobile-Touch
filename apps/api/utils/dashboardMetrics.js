@@ -151,6 +151,151 @@ function buildSalesChartSeries(salesRows, referenceDate, timeZone = getBusinessT
   };
 }
 
+function buildKpiSparklines(
+  salesRows,
+  referenceDate,
+  costByProductBranch,
+  isOwner = false,
+  timeZone = getBusinessTimeZone()
+) {
+  const days = [];
+  const buckets = new Map();
+  for (let i = 6; i >= 0; i -= 1) {
+    const dateKey = shiftDate(referenceDate, -i);
+    days.push(dateKey);
+    buckets.set(dateKey, []);
+  }
+
+  for (const sale of salesRows || []) {
+    if (String(sale.status || "completed").toLowerCase() !== "completed") continue;
+    if (!sale.invoice_date) continue;
+    const bizDate = formatDateInTimeZone(new Date(sale.invoice_date), timeZone);
+    if (buckets.has(bizDate)) {
+      buckets.get(bizDate).push(sale);
+    }
+  }
+
+  const sales = [];
+  const bills = [];
+  const cash = [];
+  const profit = isOwner ? [] : null;
+
+  for (const dateKey of days) {
+    const rows = buckets.get(dateKey) || [];
+    sales.push(round2(rows.reduce((sum, r) => sum + Number(r.grand_total || 0), 0)));
+    bills.push(rows.length);
+    cash.push(
+      round2(
+        rows
+          .filter((r) => String(r.payment_method || "cash").toLowerCase() === "cash")
+          .reduce((sum, r) => sum + Number(r.grand_total || 0), 0)
+      )
+    );
+    if (isOwner && profit) {
+      profit.push(computeGrossProfit(rows, costByProductBranch).profit);
+    }
+  }
+
+  return { sales, bills, cash, profit };
+}
+
+function aggregateTopProducts(salesRows, limit = 5) {
+  const byProduct = new Map();
+
+  for (const sale of salesRows || []) {
+    if (String(sale.status || "completed").toLowerCase() !== "completed") continue;
+    for (const item of sale.sale_items || []) {
+      const productId = item.product_id || item.products?.product_code || item.products?.product_name;
+      if (!productId) continue;
+
+      const qty = Number(item.quantity || 0);
+      if (qty <= 0) continue;
+
+      const sellPrice = Number(item.selling_price || 0);
+      const lineAmount =
+        item.line_total !== undefined && item.line_total !== null
+          ? Number(item.line_total)
+          : sellPrice * qty;
+
+      const existing = byProduct.get(productId) || {
+        product_id: item.product_id || String(productId),
+        product_code: item.products?.product_code || "",
+        product_name: item.products?.product_name || "Product",
+        quantity: 0,
+        amount: 0,
+      };
+      existing.quantity += qty;
+      existing.amount = round2(existing.amount + lineAmount);
+      byProduct.set(productId, existing);
+    }
+  }
+
+  return Array.from(byProduct.values())
+    .sort((a, b) => b.quantity - a.quantity || b.amount - a.amount)
+    .slice(0, limit);
+}
+
+function buildTopSellingProducts(salesRows, referenceDate, timeZone = getBusinessTimeZone(), limit = 5) {
+  const weekStart = shiftDate(referenceDate, -6);
+  const todayRows = [];
+  const weekRows = [];
+
+  for (const sale of salesRows || []) {
+    if (String(sale.status || "completed").toLowerCase() !== "completed") continue;
+    if (!sale.invoice_date) continue;
+    const bizDate = formatDateInTimeZone(new Date(sale.invoice_date), timeZone);
+    if (bizDate === referenceDate) {
+      todayRows.push(sale);
+    }
+    if (bizDate >= weekStart && bizDate <= referenceDate) {
+      weekRows.push(sale);
+    }
+  }
+
+  return {
+    today: aggregateTopProducts(todayRows, limit),
+    week: aggregateTopProducts(weekRows, limit),
+  };
+}
+
+function buildSalesVsProfitSeries(
+  salesRows,
+  referenceDate,
+  costByProductBranch,
+  timeZone = getBusinessTimeZone()
+) {
+  const [refY, refM] = referenceDate.split("-").map(Number);
+  const monthBuckets = new Map();
+  for (let m = 5; m >= 0; m -= 1) {
+    const dt = new Date(Date.UTC(refY, refM - 1 - m, 1));
+    const key = dt.toISOString().slice(0, 7);
+    const label = dt.toLocaleDateString("en-IN", { month: "short", year: "2-digit", timeZone: "UTC" });
+    monthBuckets.set(key, { key, label, rows: [] });
+  }
+
+  for (const sale of salesRows || []) {
+    if (String(sale.status || "completed").toLowerCase() !== "completed") continue;
+    if (!sale.invoice_date) continue;
+    const bizDate = formatDateInTimeZone(new Date(sale.invoice_date), timeZone);
+    const monthKey = bizDate.slice(0, 7);
+    if (monthBuckets.has(monthKey)) {
+      monthBuckets.get(monthKey).rows.push(sale);
+    }
+  }
+
+  return Array.from(monthBuckets.values()).map(({ key, label, rows }) => {
+    const sales = round2(rows.reduce((sum, r) => sum + Number(r.grand_total || 0), 0));
+    const profitInfo = computeGrossProfit(rows, costByProductBranch);
+    return {
+      key,
+      label,
+      sales,
+      profit: profitInfo.profit,
+      excludedItemCount: profitInfo.excludedItemCount,
+    };
+  });
+}
+
 module.exports = {
   round2,
   calcPctChange,
@@ -158,5 +303,8 @@ module.exports = {
   computePaymentSplit,
   computeGrossProfit,
   buildSalesChartSeries,
+  buildKpiSparklines,
+  buildTopSellingProducts,
+  buildSalesVsProfitSeries,
   getBusinessDayBounds,
 };

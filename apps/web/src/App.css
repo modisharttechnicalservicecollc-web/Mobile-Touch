@@ -272,11 +272,66 @@ button {
 .stat-icon {
   width: 38px;
   height: 38px;
-  border-radius: 9px;
+  border-radius: 999px;
   display: grid;
   place-items: center;
-  font-size: 19px;
+  font-size: 18px;
   font-weight: bold;
+}
+
+.kpi-sparkline {
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin-top: 10px;
+}
+
+.svp-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.svp-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.svp-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.svp-dot-sales,
+.svp-bar-sales {
+  background: #2563eb;
+}
+
+.svp-dot-profit,
+.svp-bar-profit {
+  background: #16a34a;
+}
+
+.svp-pair {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  min-height: 110px;
+}
+
+.svp-bar-sales,
+.svp-bar-profit {
+  width: 12px;
+  border-radius: 4px 4px 0 0;
+  transition: height 150ms ease;
 }
 
 .blue { background: #e8f1fc; color: #2865a3; }
@@ -1012,7 +1067,51 @@ td strong {
   -webkit-overflow-scrolling: touch;
 }
 
+.sidebar-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@media (min-width: 1024px) {
+  .sidebar.collapsed {
+    width: 74px;
+    padding: 18px 10px;
+    align-items: center;
+  }
+
+  .sidebar.collapsed .brand {
+    flex-direction: column;
+    gap: 10px;
+    padding: 0 0 20px;
+  }
+
+  .sidebar.collapsed .brand-text,
+  .sidebar.collapsed .sidebar-section-label,
+  .sidebar.collapsed .menu-item-text,
+  .sidebar.collapsed .sidebar-footer {
+    display: none;
+  }
+
+  .sidebar.collapsed .menu-item {
+    justify-content: center;
+    padding: 12px;
+  }
+}
+
 @media (max-width: 1023px) {
+  .sidebar-collapse-btn {
+    display: none;
+  }
   .app {
     display: block;
     width: 100%;
