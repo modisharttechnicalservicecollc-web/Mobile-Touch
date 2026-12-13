@@ -33,9 +33,19 @@ type Branch = {
   branch_code: string;
 };
 
+type PasswordResetRequestRow = {
+  id: string;
+  identifier: string;
+  full_name: string | null;
+  role: string | null;
+  branch_name: string | null;
+  requested_at: string;
+};
+
 export default function StaffUsers() {
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
+  const [resetRequests, setResetRequests] = useState<PasswordResetRequestRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -58,13 +68,19 @@ export default function StaffUsers() {
     setError("");
 
     try {
-      const result = await apiFetch<{
-        users: UserAccount[];
-        branches: Branch[];
-      }>(`/api/staff?include_inactive=${showInactive}`);
+      const [result, resetsResult] = await Promise.all([
+        apiFetch<{
+          users: UserAccount[];
+          branches: Branch[];
+        }>(`/api/staff?include_inactive=${showInactive}`),
+        apiFetch<{ requests: PasswordResetRequestRow[] }>(
+          "/api/auth/password-reset/requests"
+        ).catch(() => ({ requests: [] })),
+      ]);
 
       setUsers(result.users || []);
       setBranches(result.branches || []);
+      setResetRequests(resetsResult.requests || []);
 
       if (!branchId && result.branches?.length) {
         setBranchId(result.branches[0].id);
@@ -84,6 +100,21 @@ export default function StaffUsers() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadUsers]);
+
+  async function resolveResetRequest(id: string) {
+    try {
+      setSaving(true);
+      await apiFetch(`/api/auth/password-reset/requests/${id}/resolve`, {
+        method: "POST",
+      });
+      setMessage("Password reset request marked as resolved.");
+      await loadUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to resolve request.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function handleCreate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -322,9 +353,57 @@ export default function StaffUsers() {
         </form>
       </section>
 
+      {resetRequests.length > 0 && (
+        <section className="staff-panel" style={{ marginBottom: "18px", borderColor: "#f59e0b" }}>
+          <div className="staff-list-heading">
+            <div>
+              <h3 style={{ margin: 0 }}>Pending Password Reset Requests ({resetRequests.length})</h3>
+              <p style={{ margin: "4px 0 0", fontSize: "12px", color: "var(--text-secondary)" }}>
+                Requests older than 7 days auto-resolve.
+              </p>
+            </div>
+          </div>
+          <div className="staff-table-wrapper">
+            <table className="staff-table">
+              <thead>
+                <tr>
+                  <th>Staff / Admin</th>
+                  <th>Identifier</th>
+                  <th>Branch</th>
+                  <th>Requested At</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {resetRequests.map((reqRow) => (
+                  <tr key={reqRow.id}>
+                    <td>
+                      <strong>{reqRow.full_name || "Unknown"}</strong>{" "}
+                      {reqRow.role && <span className="badge">{reqRow.role.toUpperCase()}</span>}
+                    </td>
+                    <td>{reqRow.identifier}</td>
+                    <td>{reqRow.branch_name || "—"}</td>
+                    <td>{new Date(reqRow.requested_at).toLocaleString("en-IN")}</td>
+                    <td>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void resolveResetRequest(reqRow.id)}
+                      >
+                        Mark Resolved
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       <section className="staff-panel">
         <div className="staff-list-heading">
-          <h3>Admin & Staff Accounts</h3>
+          <h3>Admin &amp; Staff Accounts</h3>
           <button
             type="button"
             onClick={loadUsers}

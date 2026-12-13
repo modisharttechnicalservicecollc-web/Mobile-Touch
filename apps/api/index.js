@@ -29,6 +29,7 @@ const searchRoutes = require("./routes/search");
 const publicBillRoutes = require("./routes/publicBills");
 const reportRoutes = require("./routes/reports");
 const alertsRoutes = require("./routes/alerts");
+const { router: passwordResetRoutes } = require("./routes/passwordReset");
 
 const app = express();
 if (process.env.NODE_ENV === "production") {
@@ -95,6 +96,7 @@ app.use("/api/cash-closings", cashClosingRoutes);
 app.use("/api/audit-logs", auditLogRoutes);
 app.use("/api/branding", brandingRoutes);
 app.use("/api/alerts", alertsRoutes);
+app.use("/api/auth/password-reset", passwordResetRoutes);
 app.use("/api/search", searchRoutes);
 app.use("/api/public", publicBillRoutes);
 app.use("/api/reports", reportRoutes);

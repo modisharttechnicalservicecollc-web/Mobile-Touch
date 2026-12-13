@@ -5,6 +5,8 @@ export type Product = {
   name: string;
   brand: string;
   model: string;
+  compatible_models?: string;
+  photo_url?: string | null;
   category: string;
   price: number;
   stock: number;

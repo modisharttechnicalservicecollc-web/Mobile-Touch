@@ -8,6 +8,7 @@ const { validateUuidParam } = require("../middleware/validateUuid");
 const { validateBody } = require("../middleware/validateBody");
 const { createSaleSchema, cancelSaleSchema } = require("../validation/schemas");
 const { sendSuccess, sendError, safeBusinessErrorMessage } = require("../utils/apiResponse");
+const { signProductPhotoMap } = require("../utils/productPhotos");
 const { getBusinessDayBounds } = require("../utils/businessTime");
 
 router.param("saleId", validateUuidParam("saleId"));
@@ -106,7 +107,7 @@ router.get("/:saleId/invoice", authenticate({ roles: ["owner", "admin", "staff"]
     const [itemsResult, branchResult, cashierResult, customerResult] = await Promise.all([
       supabaseAdmin
         .from("sale_items")
-        .select("id, product_id, quantity, selling_price, warranty_enabled, serial_number, serial_numbers, line_total, products(product_name, product_code)")
+        .select("id, product_id, quantity, selling_price, warranty_enabled, serial_number, serial_numbers, line_total, products(product_name, product_code, photo_path, compatible_models)")
         .eq("sale_id", sale.id)
         .order("id"),
       supabaseAdmin
@@ -125,11 +126,27 @@ router.get("/:saleId/invoice", authenticate({ roles: ["owner", "admin", "staff"]
     const failed = [itemsResult.error, branchResult.error, cashierResult.error, customerResult.error].find(Boolean);
     if (failed) throw failed;
 
+    const photoUrls = await signProductPhotoMap(
+      supabaseAdmin,
+      (itemsResult.data || []).map((item) => item.products?.photo_path)
+    );
+    const itemsWithPhotos = (itemsResult.data || []).map((item) => ({
+      ...item,
+      products: item.products
+        ? {
+            ...item.products,
+            photo_url: item.products.photo_path
+              ? photoUrls.get(item.products.photo_path) || null
+              : null,
+          }
+        : null,
+    }));
+
     return sendSuccess(res, {
       message: "Invoice loaded.",
       data: {
         sale,
-        items: itemsResult.data || [],
+        items: itemsWithPhotos,
         branch: branchResult.data || null,
         cashier_name: cashierResult.data?.full_name || "-",
         customer_address: customerResult.data?.address || "-",

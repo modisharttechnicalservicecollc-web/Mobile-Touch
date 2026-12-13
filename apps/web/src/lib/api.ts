@@ -24,7 +24,7 @@ export async function apiFetch<T = Record<string, unknown>>(
   const { skipAuth = false, headers: customHeaders, body, ...rest } = options;
 
   const headers = new Headers(customHeaders);
-  if (body !== undefined && !headers.has("Content-Type")) {
+  if (body !== undefined && !(body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 

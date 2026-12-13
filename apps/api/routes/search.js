@@ -86,10 +86,10 @@ router.get(
       const [productsRes, customersRes, salesRes] = await Promise.all([
         supabaseAdmin
           .from("products")
-          .select("id, product_code, product_name, barcode, selling_price")
+          .select("id, product_code, product_name, barcode, selling_price, compatible_models")
           .eq("is_active", true)
           .or(
-            `product_name.ilike.%${safeTerm}%,product_code.ilike.%${safeTerm}%,barcode.ilike.%${safeTerm}%`
+            `product_name.ilike.%${safeTerm}%,product_code.ilike.%${safeTerm}%,barcode.ilike.%${safeTerm}%,compatible_models.ilike.%${safeTerm}%`
           )
           .order("product_name")
           .limit(10),

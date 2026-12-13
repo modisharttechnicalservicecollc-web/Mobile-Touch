@@ -77,8 +77,9 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"] }), async (req
 
     const todayBounds = getBusinessDayBounds();
     const tz = getBusinessTimeZone();
+    const sevenDaysAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-    const [stockRes, transfersRes, unclosedCashDaysCount] = await Promise.all([
+    const [stockRes, transfersRes, unclosedCashDaysCount, resetRes] = await Promise.all([
       (() => {
         let q = supabaseAdmin
           .from("branch_stock")
@@ -95,6 +96,13 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"] }), async (req
         return q;
       })(),
       fetchEarlierUnclosedDaysCount(branchFilter, todayBounds.date, tz),
+      profile.role === "owner"
+        ? supabaseAdmin
+            .from("password_reset_requests")
+            .select("id", { count: "exact", head: true })
+            .eq("status", "pending")
+            .gte("requested_at", sevenDaysAgoIso)
+        : Promise.resolve({ count: 0, error: null }),
     ]);
 
     if (stockRes.error) throw stockRes.error;
@@ -119,6 +127,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"] }), async (req
       outOfStockCount,
       unclosedCashDaysCount,
       pendingTransfersCount: transfersRes.count || 0,
+      passwordResetRequestsCount: resetRes.error ? 0 : resetRes.count || 0,
     });
 
     return sendSuccess(res, { message: "Alerts loaded.", data: summary });

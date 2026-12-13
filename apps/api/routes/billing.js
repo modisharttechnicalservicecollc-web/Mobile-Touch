@@ -4,6 +4,7 @@ const supabaseAdmin = require("../supabase");
 const { getNativePool } = require("../nativeSessions");
 const { authenticate } = require("../middleware/authMiddleware");
 const { sendSuccess, sendError } = require("../utils/apiResponse");
+const { signProductPhotoMap } = require("../utils/productPhotos");
 
 async function loadNativeCatalog(profile, requestedBranchId) {
   if (profile.role !== "owner" && !profile.branch_id) {
@@ -119,7 +120,7 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
     const [productsResult, categoriesResult, selectedStockResult, allStockResult, invoiceBranchResult] = await Promise.all([
       supabaseAdmin
         .from("products")
-        .select("id, product_code, barcode, product_name, brand, model, category_id, selling_price")
+        .select("id, product_code, barcode, product_name, brand, model, compatible_models, photo_path, category_id, selling_price")
         .eq("is_active", true)
         .order("product_name"),
       supabaseAdmin.from("categories").select("id, category_name"),
@@ -143,6 +144,10 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
 
     const categoryNames = new Map((categoriesResult.data || []).map((item) => [item.id, item.category_name]));
     const selectedStock = new Map((selectedStockResult.data || []).map((item) => [item.product_id, Number(item.quantity || 0)]));
+    const photoUrls = await signProductPhotoMap(
+      supabaseAdmin,
+      (productsResult.data || []).map((p) => p.photo_path)
+    );
     const products = (productsResult.data || []).map((item) => ({
       id: item.id,
       code: item.product_code,
@@ -150,6 +155,8 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
       name: item.product_name,
       brand: item.brand || "",
       model: item.model || "",
+      compatible_models: item.compatible_models || "",
+      photo_url: item.photo_path ? photoUrls.get(item.photo_path) || null : null,
       category: categoryNames.get(item.category_id) || "",
       price: Number(item.selling_price),
       stock: selectedStock.get(item.id) || 0,

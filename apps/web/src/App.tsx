@@ -31,6 +31,7 @@ const Dashboard = lazy(() => import("./Dashboard"));
 const Accounting = lazy(() => import("./Accounting"));
 const CashClosing = lazy(() => import("./CashClosing"));
 const AuditLogs = lazy(() => import("./AuditLogs"));
+const Reports = lazy(() => import("./Reports"));
 const PublicBillView = lazy(() => import("./PublicBillView"));
 
 type Profile = {
@@ -91,6 +92,7 @@ const MENU_SECTIONS: MenuSection[] = [
     section: "Finance",
     items: [
       { name: "Expenses", label: "Expenses", icon: "₹", roles: ["owner", "admin"] },
+      { name: "Reports", label: "Reports", icon: "◫", roles: ["owner", "admin"] },
       { name: "Accounting", label: "Accounting", icon: "∑", roles: ["owner"] },
     ],
   },
@@ -806,6 +808,9 @@ function AppShell() {
                 <Customers />
               ) : active === "Suppliers" ? (
                 <Suppliers />
+              ) : active === "Reports" &&
+                (profile.role === "owner" || profile.role === "admin") ? (
+                <Reports role={profile.role} />
               ) : active === "Accounting" && profile.role === "owner" ? (
                 <Accounting />
               ) : active === "Audit Logs" && profile.role === "owner" ? (

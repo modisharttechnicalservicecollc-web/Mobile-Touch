@@ -4,6 +4,7 @@ function computeAlertsSummary({
   outOfStockCount = 0,
   unclosedCashDaysCount = 0,
   pendingTransfersCount = 0,
+  passwordResetRequestsCount = 0,
 }) {
   if (role === "staff") {
     return { totalCount: 0, items: [] };
@@ -13,6 +14,7 @@ function computeAlertsSummary({
   const out = Math.max(0, Number(outOfStockCount) || 0);
   const unclosed = Math.max(0, Number(unclosedCashDaysCount) || 0);
   const transfers = Math.max(0, Number(pendingTransfersCount) || 0);
+  const resets = Math.max(0, Number(passwordResetRequestsCount) || 0);
 
   const items = [
     {
@@ -44,6 +46,16 @@ function computeAlertsSummary({
       severity: transfers > 0 ? "info" : "neutral",
     },
   ];
+
+  if (role === "owner") {
+    items.push({
+      key: "password_reset_requests",
+      label: "Password reset requests",
+      count: resets,
+      targetPage: "Staff & Users",
+      severity: resets > 0 ? "warning" : "neutral",
+    });
+  }
 
   const totalCount = items.reduce((sum, item) => sum + item.count, 0);
   return { totalCount, items };

@@ -1,4 +1,6 @@
 const express = require("express");
+const crypto = require("crypto");
+const multer = require("multer");
 const router = express.Router();
 const supabaseAdmin = require("../supabase");
 const { getNativePool } = require("../nativeSessions");
@@ -12,6 +14,18 @@ const {
   updateCategorySchema,
 } = require("../validation/schemas");
 const { sendSuccess, sendError } = require("../utils/apiResponse");
+const {
+  PRODUCT_PHOTOS_BUCKET,
+  MAX_PHOTO_BYTES,
+  reencodeProductPhoto,
+  signProductPhotoPath,
+  signProductPhotoMap,
+} = require("../utils/productPhotos");
+
+const photoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_PHOTO_BYTES },
+});
 
 router.param("id", validateUuidParam("id"));
 
@@ -204,7 +218,7 @@ router.get("/", authenticate({ roles: ["owner", "admin"], allowNative: true }), 
       supabaseAdmin
         .from("products")
         .select(
-          "id, product_code, barcode, product_name, brand, model, category_id, selling_price, is_active, created_at"
+          "id, product_code, barcode, product_name, brand, model, compatible_models, photo_path, category_id, selling_price, is_active, created_at"
         )
         .order("product_name"),
     ]);
@@ -232,11 +246,17 @@ router.get("/", authenticate({ roles: ["owner", "admin"], allowNative: true }), 
       (stock || []).map((item) => [item.product_id, item])
     );
 
+    const photoUrls = await signProductPhotoMap(
+      supabaseAdmin,
+      (products || []).map((p) => p.photo_path)
+    );
+
     const result = (products || []).map((product) => {
       const branchStock = stockMap.get(product.id);
 
       return {
         ...product,
+        photo_url: product.photo_path ? photoUrls.get(product.photo_path) || null : null,
         selling_price: Number(product.selling_price),
         stock: Number(branchStock?.quantity || 0),
         low_stock_level: Number(branchStock?.low_stock_level ?? 1),
@@ -357,6 +377,7 @@ router.post("/", authenticate({ roles: ["owner", "admin"], allowNative: true }),
           barcode: cleanBarcode,
           brand: String(brand || "").trim() || null,
           model: String(model || "").trim() || null,
+          compatible_models: String(req.body.compatible_models || "").trim() || null,
           category_id: category_id || null,
           selling_price: price,
           is_active: true,
@@ -413,6 +434,7 @@ router.patch("/:id", authenticate({ roles: ["owner", "admin"], allowNative: true
       "barcode",
       "brand",
       "model",
+      "compatible_models",
       "category_id",
       "selling_price",
       "is_active",
@@ -737,6 +759,117 @@ router.patch("/categories/:id", authenticate({ roles: ["owner", "admin"], allowN
     }
 
     return sendError(res, { status: 500, message: "Unable to update category" });
+  }
+});
+
+// POST: Upload/replace product photo (Owner/Admin only; private bucket, max 1 MB, 400px WebP)
+router.post(
+  "/:id/photo",
+  authenticate({ roles: ["owner", "admin"] }),
+  (req, res, next) => {
+    photoUpload.single("photo")(req, res, (err) => {
+      if (err) {
+        if (err.code === "LIMIT_FILE_SIZE") {
+          return sendError(res, { status: 400, message: "Product photo must be 1 MB or smaller." });
+        }
+        return sendError(res, { status: 400, message: "Invalid photo upload request." });
+      }
+      return next();
+    });
+  },
+  async (req, res) => {
+    try {
+      if (!req.file?.buffer) {
+        return sendError(res, { status: 400, message: "Please select an image file to upload." });
+      }
+
+      const { data: product, error: prodError } = await supabaseAdmin
+        .from("products")
+        .select("id, photo_path")
+        .eq("id", req.params.id)
+        .maybeSingle();
+
+      if (prodError) throw prodError;
+      if (!product) {
+        return sendError(res, { status: 404, message: "Product not found." });
+      }
+
+      let webpBuffer;
+      try {
+        webpBuffer = await reencodeProductPhoto(req.file.buffer);
+      } catch (imgErr) {
+        return sendError(res, {
+          status: imgErr.status || 400,
+          message: imgErr.message || "Only JPEG, PNG, or WebP images are allowed.",
+        });
+      }
+
+      const newPath = `${product.id}/${crypto.randomUUID()}.webp`;
+      const { error: uploadError } = await supabaseAdmin.storage
+        .from(PRODUCT_PHOTOS_BUCKET)
+        .upload(newPath, webpBuffer, {
+          contentType: "image/webp",
+          upsert: false,
+        });
+
+      if (uploadError) throw uploadError;
+
+      const { error: updateError } = await supabaseAdmin
+        .from("products")
+        .update({ photo_path: newPath })
+        .eq("id", product.id);
+
+      if (updateError) {
+        await supabaseAdmin.storage.from(PRODUCT_PHOTOS_BUCKET).remove([newPath]);
+        throw updateError;
+      }
+
+      if (product.photo_path && product.photo_path !== newPath) {
+        await supabaseAdmin.storage.from(PRODUCT_PHOTOS_BUCKET).remove([product.photo_path]);
+      }
+
+      const photoUrl = await signProductPhotoPath(supabaseAdmin, newPath);
+      return sendSuccess(res, {
+        message: "Product photo updated.",
+        data: { photo_path: newPath, photo_url: photoUrl },
+      });
+    } catch (error) {
+      console.error("Product photo POST error:", error);
+      return sendError(res, { status: 500, message: "Unable to upload product photo." });
+    }
+  }
+);
+
+// DELETE: Remove product photo (Owner/Admin only)
+router.delete("/:id/photo", authenticate({ roles: ["owner", "admin"] }), async (req, res) => {
+  try {
+    const { data: product, error: prodError } = await supabaseAdmin
+      .from("products")
+      .select("id, photo_path")
+      .eq("id", req.params.id)
+      .maybeSingle();
+
+    if (prodError) throw prodError;
+    if (!product) {
+      return sendError(res, { status: 404, message: "Product not found." });
+    }
+
+    const oldPath = product.photo_path;
+    const { error: updateError } = await supabaseAdmin
+      .from("products")
+      .update({ photo_path: null })
+      .eq("id", product.id);
+
+    if (updateError) throw updateError;
+
+    if (oldPath) {
+      await supabaseAdmin.storage.from(PRODUCT_PHOTOS_BUCKET).remove([oldPath]);
+    }
+
+    return sendSuccess(res, { message: "Product photo removed.", data: { photo_path: null, photo_url: null } });
+  } catch (error) {
+    console.error("Product photo DELETE error:", error);
+    return sendError(res, { status: 500, message: "Unable to remove product photo." });
   }
 });
 

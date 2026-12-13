@@ -23,6 +23,9 @@ type Product = {
   barcode: string | null;
   brand: string | null;
   model: string | null;
+  compatible_models?: string | null;
+  photo_path?: string | null;
+  photo_url?: string | null;
   category_id: string | null;
   selling_price: number;
   is_active: boolean;
@@ -36,6 +39,7 @@ const emptyForm = {
   barcode: "",
   brand: "",
   model: "",
+  compatible_models: "",
   category_id: "",
   selling_price: "",
 };
@@ -52,6 +56,8 @@ const [categorySaving, setCategorySaving] = useState(false);
 
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingPhotoUrl, setEditingPhotoUrl] = useState<string | null>(null);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [showForm, setShowForm] = useState(false);
 
   const [search, setSearch] = useState("");
@@ -179,6 +185,8 @@ const [categorySaving, setCategorySaving] = useState(false);
 
   function openAddForm() {
     setEditingId(null);
+    setEditingPhotoUrl(null);
+    setPhotoFile(null);
     setForm(emptyForm);
     setError("");
     setSuccess("");
@@ -187,6 +195,8 @@ const [categorySaving, setCategorySaving] = useState(false);
 
   function openEditForm(product: Product) {
     setEditingId(product.id);
+    setEditingPhotoUrl(product.photo_url || null);
+    setPhotoFile(null);
 
     setForm({
       product_code: product.product_code || "",
@@ -194,6 +204,7 @@ const [categorySaving, setCategorySaving] = useState(false);
       barcode: product.barcode || "",
       brand: product.brand || "",
       model: product.model || "",
+      compatible_models: product.compatible_models || "",
       category_id: product.category_id || "",
       selling_price: String(product.selling_price),
     });
@@ -242,6 +253,7 @@ const [categorySaving, setCategorySaving] = useState(false);
         barcode: form.barcode.trim() || null,
         brand: form.brand.trim() || null,
         model: form.model.trim() || null,
+        compatible_models: form.compatible_models.trim() || null,
         category_id: form.category_id || null,
         selling_price: Number(form.selling_price),
         ...(!editingId ? { branch_id: branchId } : {}),
@@ -251,13 +263,25 @@ const [categorySaving, setCategorySaving] = useState(false);
         ? `/api/products/${editingId}`
         : "/api/products";
 
-      await apiFetch(url, {
+      const saved = await apiFetch<{ product?: { id?: string } }>(url, {
         method: editingId ? "PATCH" : "POST",
         body: JSON.stringify(payload),
       });
 
+      const targetProductId = editingId || saved?.product?.id;
+      if (photoFile && targetProductId) {
+        const fd = new FormData();
+        fd.append("photo", photoFile);
+        await apiFetch(`/api/products/${targetProductId}/photo`, {
+          method: "POST",
+          body: fd,
+        });
+      }
+
       setShowForm(false);
       setEditingId(null);
+      setEditingPhotoUrl(null);
+      setPhotoFile(null);
       setForm(emptyForm);
 
       setSuccess(
@@ -347,6 +371,7 @@ const [categorySaving, setCategorySaving] = useState(false);
         product.barcode,
         product.brand,
         product.model,
+        product.compatible_models,
         category?.category_name,
       ].some((value) => (value || "").toLowerCase().includes(term));
 
@@ -636,6 +661,55 @@ const [categorySaving, setCategorySaving] = useState(false);
               </label>
 
               <label>
+                Compatible Models (Optional)
+                <input
+                  value={form.compatible_models}
+                  onChange={(e) => updateField("compatible_models", e.target.value)}
+                  placeholder="e.g. iPhone 14, iPhone 15, iPhone 15 Pro"
+                  maxLength={300}
+                />
+              </label>
+
+              <label>
+                Product Photo (JPEG/PNG/WebP, max 1 MB)
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] || null;
+                    if (f && f.size > 1024 * 1024) {
+                      setError("Product photo must be 1 MB or smaller.");
+                      e.target.value = "";
+                      setPhotoFile(null);
+                      return;
+                    }
+                    setPhotoFile(f);
+                  }}
+                />
+                {editingPhotoUrl && !photoFile && (
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "6px" }}>
+                    <img
+                      src={editingPhotoUrl}
+                      alt="Current product"
+                      style={{ width: "44px", height: "44px", borderRadius: "8px", objectFit: "cover" }}
+                    />
+                    <button
+                      type="button"
+                      className="module-secondary"
+                      onClick={async () => {
+                        if (!editingId) return;
+                        await apiFetch(`/api/products/${editingId}/photo`, { method: "DELETE" });
+                        setEditingPhotoUrl(null);
+                        await loadProducts(branchId);
+                      }}
+                    >
+                      Remove Photo
+                    </button>
+                  </div>
+                )}
+              </label>
+
+              <label>
                 Category
                 <select
                   value={form.category_id}
@@ -754,12 +828,29 @@ const [categorySaving, setCategorySaving] = useState(false);
                       <td>{product.product_code}</td>
 
                       <td>
-                        <strong>{product.product_name}</strong>
-                        <small>
-                          {[product.brand, product.model]
-                            .filter(Boolean)
-                            .join(" • ") || "—"}
-                        </small>
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                          {product.photo_url && (
+                            <img
+                              src={product.photo_url}
+                              alt={product.product_name}
+                              style={{
+                                width: "38px",
+                                height: "38px",
+                                borderRadius: "8px",
+                                objectFit: "cover",
+                                flexShrink: 0,
+                              }}
+                            />
+                          )}
+                          <div>
+                            <strong>{product.product_name}</strong>
+                            <small>
+                              {[product.brand, product.model, product.compatible_models]
+                                .filter(Boolean)
+                                .join(" • ") || "—"}
+                            </small>
+                          </div>
+                        </div>
                       </td>
 
                       <td>{product.barcode || "—"}</td>

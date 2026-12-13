@@ -11,10 +11,25 @@ test("computeAlertsSummary returns branch-scoped counts for owner/admin and hide
     outOfStockCount: 2,
     unclosedCashDaysCount: 1,
     pendingTransfersCount: 4,
+    passwordResetRequestsCount: 2,
   });
 
-  assert.equal(ownerSummary.totalCount, 10);
-  assert.equal(ownerSummary.items.length, 4);
+  assert.equal(ownerSummary.totalCount, 12);
+  assert.equal(ownerSummary.items.length, 5);
+  assert.equal(ownerSummary.items[4].key, "password_reset_requests");
+  assert.equal(ownerSummary.items[4].count, 2);
+  assert.equal(ownerSummary.items[4].targetPage, "Staff & Users");
+
+  const adminSummary = computeAlertsSummary({
+    role: "admin",
+    lowStockCount: 3,
+    outOfStockCount: 2,
+    unclosedCashDaysCount: 1,
+    pendingTransfersCount: 4,
+    passwordResetRequestsCount: 2,
+  });
+  assert.equal(adminSummary.totalCount, 10);
+  assert.equal(adminSummary.items.length, 4);
   assert.equal(ownerSummary.items[0].key, "out_of_stock");
   assert.equal(ownerSummary.items[0].count, 2);
   assert.equal(ownerSummary.items[0].targetPage, "Inventory & Stock");

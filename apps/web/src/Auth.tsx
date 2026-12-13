@@ -31,8 +31,43 @@ export default function Auth({
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [keepSignedIn, setKeepSignedIn] = useState(() => {
+    try {
+      return localStorage.getItem("mt_keep_signed_in") !== "false";
+    } catch {
+      return true;
+    }
+  });
+  const [showForgotPanel, setShowForgotPanel] = useState(false);
+  const [forgotIdentifier, setForgotIdentifier] = useState("");
+  const [forgotSubmitting, setForgotSubmitting] = useState(false);
+  const [forgotMessage, setForgotMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  async function handleForgotSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const idTrimmed = forgotIdentifier.trim();
+    if (!idTrimmed || idTrimmed.length > 100) {
+      setError("Enter a valid email or mobile number (max 100 characters).");
+      return;
+    }
+    setError("");
+    setForgotMessage("");
+    setForgotSubmitting(true);
+    try {
+      await apiFetch("/api/auth/password-reset/request", {
+        method: "POST",
+        skipAuth: true,
+        body: JSON.stringify({ identifier: idTrimmed }),
+      });
+      setForgotMessage("If this account exists, the owner has been notified.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to submit request.");
+    } finally {
+      setForgotSubmitting(false);
+    }
+  }
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -161,6 +196,43 @@ export default function Auth({
             </div>
           </div>
 
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", fontSize: "13px" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "7px", cursor: "pointer", color: "#526277" }}>
+              <input
+                type="checkbox"
+                checked={keepSignedIn}
+                onChange={(e) => {
+                  const val = e.target.checked;
+                  setKeepSignedIn(val);
+                  try {
+                    localStorage.setItem("mt_keep_signed_in", String(val));
+                  } catch {
+                    // Ignore storage error
+                  }
+                }}
+              />
+              Keep me signed in
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setShowForgotPanel((prev) => !prev);
+                setForgotMessage("");
+                setError("");
+              }}
+              style={{
+                background: "none",
+                border: "none",
+                color: "var(--brand-primary, #243e70)",
+                fontWeight: 600,
+                cursor: "pointer",
+                padding: 0,
+              }}
+            >
+              Forgot password?
+            </button>
+          </div>
+
           {error && (
             <div className="auth-error">
               {error}
@@ -175,6 +247,61 @@ export default function Auth({
             {loading ? "Signing in..." : "Sign In"}
           </button>
         </form>
+
+        {showForgotPanel && (
+          <form
+            onSubmit={handleForgotSubmit}
+            style={{
+              marginTop: "16px",
+              padding: "14px",
+              borderRadius: "10px",
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+            }}
+          >
+            <p style={{ margin: "0 0 10px", fontSize: "13px", color: "#172033", fontWeight: 600 }}>
+              Ask your owner to reset your password
+            </p>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <input
+                type="text"
+                placeholder="Your email or mobile number"
+                value={forgotIdentifier}
+                onChange={(e) => setForgotIdentifier(e.target.value)}
+                maxLength={100}
+                required
+                style={{
+                  flex: "1 1 180px",
+                  padding: "9px 11px",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "7px",
+                  fontSize: "13px",
+                }}
+              />
+              <button
+                type="submit"
+                disabled={forgotSubmitting}
+                style={{
+                  padding: "9px 13px",
+                  border: "none",
+                  borderRadius: "7px",
+                  background: "var(--brand-primary, #243e70)",
+                  color: "#ffffff",
+                  fontWeight: 600,
+                  fontSize: "13px",
+                  cursor: forgotSubmitting ? "not-allowed" : "pointer",
+                }}
+              >
+                {forgotSubmitting ? "Sending..." : "Notify Owner"}
+              </button>
+            </div>
+            {forgotMessage && (
+              <p style={{ margin: "8px 0 0", fontSize: "12px", color: "#15803d", fontWeight: 600 }}>
+                {forgotMessage}
+              </p>
+            )}
+          </form>
+        )}
 
         <div className="auth-footer">
           Designed &amp; Developed by Osama Rehman

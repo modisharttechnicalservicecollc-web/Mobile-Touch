@@ -1,7 +1,10 @@
 const express = require("express");
 const router = express.Router();
+const supabaseAdmin = require("../supabase");
 const { authenticate } = require("../middleware/authMiddleware");
 const { sendSuccess, sendError } = require("../utils/apiResponse");
+const { getBusinessDayBounds, getBusinessTimeZone } = require("../utils/businessTime");
+const { computeBusinessReport } = require("../utils/businessReports");
 const {
   constantTimeEqual,
   buildYesterdaySummaryData,
@@ -73,6 +76,121 @@ router.post("/daily-summary/test", authenticate({ roles: ["owner"] }), async (re
           ? error.message
           : "Unable to send test summary email.",
       logLabel: "Daily summary test POST error:",
+      error,
+    });
+  }
+});
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req, res) => {
+  try {
+    const profile = req.profile;
+    if (profile.role !== "owner" && !profile.branch_id) {
+      return sendError(res, { status: 403, message: "No branch assigned to this account." });
+    }
+
+    const todayBounds = getBusinessDayBounds();
+    const fromDate = DATE_RE.test(String(req.query.from || ""))
+      ? String(req.query.from)
+      : todayBounds.date;
+    const toDate = DATE_RE.test(String(req.query.to || ""))
+      ? String(req.query.to)
+      : todayBounds.date;
+
+    if (fromDate > toDate) {
+      return sendError(res, { status: 400, message: "Start date cannot be after end date." });
+    }
+
+    const requestedBranchId =
+      profile.role === "owner" && typeof req.query.branch_id === "string" && req.query.branch_id.trim()
+        ? req.query.branch_id.trim()
+        : null;
+    const branchFilter = profile.role === "owner" ? requestedBranchId : profile.branch_id;
+
+    const fromIso = getBusinessDayBounds(fromDate).fromIso;
+    const toIso = getBusinessDayBounds(toDate).toIso;
+
+    const [salesRes, expensesRes, purchasesRes, branchesRes] = await Promise.all([
+      (() => {
+        let q = supabaseAdmin
+          .from("sales")
+          .select(
+            "id, branch_id, subtotal, discount_amount, grand_total, status, invoice_date, sale_items(product_id, quantity, selling_price, line_total)"
+          )
+          .eq("status", "completed")
+          .gte("invoice_date", fromIso)
+          .lt("invoice_date", toIso)
+          .order("invoice_date", { ascending: true })
+          .limit(2000);
+        if (branchFilter) q = q.eq("branch_id", branchFilter);
+        return q;
+      })(),
+      (() => {
+        let q = supabaseAdmin
+          .from("expenses")
+          .select("id, branch_id, amount, expense_date, expense_categories(category_name)")
+          .gte("expense_date", fromDate)
+          .lte("expense_date", toDate)
+          .limit(2000);
+        if (branchFilter) q = q.eq("branch_id", branchFilter);
+        return q;
+      })(),
+      supabaseAdmin
+        .from("purchases")
+        .select("branch_id, purchase_date, created_at, purchase_items(product_id, purchase_price)")
+        .order("purchase_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(1000),
+      supabaseAdmin
+        .from("branches")
+        .select("id, branch_code, branch_name")
+        .eq("is_active", true)
+        .order("branch_code"),
+    ]);
+
+    const failed = [salesRes.error, expensesRes.error, purchasesRes.error, branchesRes.error].find(Boolean);
+    if (failed) throw failed;
+
+    const costByProductBranch = new Map();
+    for (const purchase of purchasesRes.data || []) {
+      const pBranch = purchase.branch_id || "";
+      for (const item of purchase.purchase_items || []) {
+        if (!item.product_id || item.purchase_price === null || item.purchase_price === undefined) {
+          continue;
+        }
+        const branchKey = `${pBranch}:${item.product_id}`;
+        if (pBranch && !costByProductBranch.has(branchKey)) {
+          costByProductBranch.set(branchKey, Number(item.purchase_price));
+        }
+        const fallbackKey = `*:${item.product_id}`;
+        if (!costByProductBranch.has(fallbackKey)) {
+          costByProductBranch.set(fallbackKey, Number(item.purchase_price));
+        }
+      }
+    }
+
+    const report = computeBusinessReport({
+      salesRows: salesRes.data || [],
+      expenseRows: expensesRes.data || [],
+      costByProductBranch,
+      timeZone: getBusinessTimeZone(),
+    });
+
+    return sendSuccess(res, {
+      message: "Business report loaded.",
+      data: {
+        from: fromDate,
+        to: toDate,
+        ...report,
+        branches: profile.role === "owner" ? branchesRes.data || [] : [],
+      },
+    });
+  } catch (error) {
+    return sendError(res, {
+      status: 500,
+      message: "Unable to load business report.",
+      logLabel: "Reports overview GET error:",
       error,
     });
   }

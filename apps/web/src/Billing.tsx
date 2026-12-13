@@ -280,6 +280,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
         product.name.toLowerCase().includes(term) ||
         product.brand.toLowerCase().includes(term) ||
         product.model.toLowerCase().includes(term) ||
+        (product.compatible_models || "").toLowerCase().includes(term) ||
         product.barcode.toLowerCase().includes(term)) &&
       (!brand || product.brand === brand || product.brand === "Universal") &&
       (!model || product.model === model || product.model === "All Models") &&

@@ -6,6 +6,7 @@ import { reprintSavedInvoice } from "./components/billing/reprintInvoice";
 import { shareSaleOnWhatsApp } from "./components/billing/whatsappShare";
 import { useFeedback } from "./components/ui/feedbackContext";
 import { TableSkeleton } from "./components/ui/Skeleton";
+import { downloadXlsxWorkbook } from "./accountingExport";
 
 type Sale = {
   id: string;
@@ -55,7 +56,12 @@ type BillDetailData = {
     serial_number: string | null;
     serial_numbers: string[] | null;
     line_total: number;
-    products: { product_name: string; product_code: string } | null;
+    products: {
+      product_name: string;
+      product_code: string;
+      photo_url?: string | null;
+      compatible_models?: string | null;
+    } | null;
   }>;
   branch: {
     branch_code: string;
@@ -97,6 +103,8 @@ export default function SalesReports({
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
+  const [exportFromDate, setExportFromDate] = useState("");
+  const [exportToDate, setExportToDate] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<10 | 25 | 50>(10);
   const [detailData, setDetailData] = useState<BillDetailData | null>(null);
@@ -241,8 +249,53 @@ export default function SalesReports({
       filter === "all" ||
       sale.status?.toLowerCase() === filter;
 
-    return matchesSearch && matchesStatus;
+    const saleDay = sale.invoice_date ? String(sale.invoice_date).slice(0, 10) : "";
+    const matchesFrom = !exportFromDate || (saleDay && saleDay >= exportFromDate);
+    const matchesTo = !exportToDate || (saleDay && saleDay <= exportToDate);
+
+    return matchesSearch && matchesStatus && matchesFrom && matchesTo;
   });
+
+  function exportBillsExcel() {
+    if (filteredSales.length === 0) {
+      toast.info("No bills match the current filter/date range.");
+      return;
+    }
+    downloadXlsxWorkbook(
+      [
+        {
+          name: "Sales Bills",
+          rows: [
+            [
+              "Invoice",
+              "Date",
+              "Customer",
+              "Mobile",
+              "Payment Method",
+              "Subtotal",
+              "Discount",
+              "GST",
+              "Grand Total",
+              "Status",
+            ],
+            ...filteredSales.map((s) => [
+              s.invoice_number,
+              new Date(s.invoice_date).toLocaleString("en-IN"),
+              s.customer_name || "Walk-in",
+              s.customer_mobile || "",
+              formatPaymentMethod(s.payment_method),
+              Number(s.subtotal || 0),
+              Number(s.discount_amount || 0),
+              Number(s.gst_amount || 0),
+              Number(s.grand_total || 0),
+              s.status,
+            ]),
+          ],
+        },
+      ],
+      `Mobile_Touch_Bills_${exportFromDate || "all"}_to_${exportToDate || "latest"}.xlsx`
+    );
+  }
 
   const completedTotal = sales
     .filter((sale) => sale.status?.toLowerCase() === "completed")
@@ -392,9 +445,26 @@ export default function SalesReports({
                     return (
                       <tr key={item.id}>
                         <td>
-                          <strong>{item.products?.product_name || "Product"}</strong>
-                          <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                            {item.products?.product_code || "—"}
+                          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                            {item.products?.photo_url && (
+                              <img
+                                src={item.products.photo_url}
+                                alt={item.products.product_name}
+                                style={{
+                                  width: "36px",
+                                  height: "36px",
+                                  borderRadius: "6px",
+                                  objectFit: "cover",
+                                  flexShrink: 0,
+                                }}
+                              />
+                            )}
+                            <div>
+                              <strong>{item.products?.product_name || "Product"}</strong>
+                              <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
+                                {item.products?.product_code || "—"}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td>{item.quantity}</td>
@@ -652,6 +722,37 @@ export default function SalesReports({
           <option value="completed">Completed</option>
           <option value="cancelled">Cancelled</option>
         </select>
+
+        <input
+          type="date"
+          aria-label="From date"
+          value={exportFromDate}
+          onChange={(e) => {
+            setExportFromDate(e.target.value);
+            setPage(1);
+          }}
+          style={inputStyle}
+        />
+
+        <input
+          type="date"
+          aria-label="To date"
+          value={exportToDate}
+          onChange={(e) => {
+            setExportToDate(e.target.value);
+            setPage(1);
+          }}
+          style={inputStyle}
+        />
+
+        <button
+          type="button"
+          className="module-secondary"
+          onClick={exportBillsExcel}
+          disabled={loading || filteredSales.length === 0}
+        >
+          Export Bills
+        </button>
       </div>
 
       {/* Bill history table */}

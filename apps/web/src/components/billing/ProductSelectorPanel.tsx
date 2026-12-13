@@ -174,10 +174,28 @@ export function ProductSelectorPanel({
               onClick={() => onSelectProduct(product)}
             >
               <span>
-                <strong>{product.name}</strong>
-                <small>
-                  {product.brand} &#8226; {product.model} &#8226; {product.code}
-                </small>
+                <span style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  {product.photo_url && (
+                    <img
+                      src={product.photo_url}
+                      alt={product.name}
+                      style={{
+                        width: "40px",
+                        height: "40px",
+                        borderRadius: "8px",
+                        objectFit: "cover",
+                        flexShrink: 0,
+                      }}
+                    />
+                  )}
+                  <span>
+                    <strong>{product.name}</strong>
+                    <small>
+                      {product.brand} &#8226; {product.model} &#8226; {product.code}
+                      {product.compatible_models ? ` · Fits: ${product.compatible_models}` : ""}
+                    </small>
+                  </span>
+                </span>
 
                 <span
                   className="branch-availability"
