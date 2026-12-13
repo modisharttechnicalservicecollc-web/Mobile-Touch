@@ -652,7 +652,7 @@ function handleBarcodeScan(value: string) {
             </div>
           ) : filteredHistory.length === 0 ? (
             <EmptyState
-              icon="📦"
+              icon={<PackagePlus size={28} strokeWidth={1.8} />}
               message="No purchases found for the selected filters."
               action={
                 historyFrom || historyTo || historySearch || historyBranchId ? (

@@ -26,7 +26,7 @@ router.get("/", authenticate({ roles: ["owner", "admin"] }), async (req, res) =>
     let query = supabaseAdmin
       .from("purchases")
       .select(
-        "id, purchase_number, branch_id, supplier_id, supplier_name, purchase_date, total_amount, notes, status, created_by, created_at, branches(branch_code, branch_name), suppliers(supplier_name), purchase_items(id, product_id, quantity, purchase_price, line_total, products(product_code, product_name))"
+        "id, purchase_number, branch_id, supplier_id, supplier_name, purchase_date, total_amount, notes, status, created_by, created_at, branches(branch_code, branch_name), suppliers(supplier_name), purchase_items(id, product_id, quantity, purchase_price, products(product_code, product_name))"
       )
       .order("purchase_date", { ascending: false })
       .order("created_at", { ascending: false })
@@ -73,15 +73,19 @@ router.get("/", authenticate({ roles: ["owner", "admin"] }), async (req, res) =>
       created_by_name: creatorMap.get(row.created_by) || "Unknown",
       created_at: row.created_at,
       items_count: (row.purchase_items || []).length,
-      items: (row.purchase_items || []).map((item) => ({
-        id: item.id,
-        product_id: item.product_id,
-        product_code: item.products?.product_code || "",
-        product_name: item.products?.product_name || "Unknown Product",
-        quantity: Number(item.quantity || 0),
-        purchase_price: Number(item.purchase_price || 0),
-        line_total: Number(item.line_total || Number(item.quantity || 0) * Number(item.purchase_price || 0)),
-      })),
+      items: (row.purchase_items || []).map((item) => {
+        const qty = Number(item.quantity || 0);
+        const price = Number(item.purchase_price || 0);
+        return {
+          id: item.id,
+          product_id: item.product_id,
+          product_code: item.products?.product_code || "",
+          product_name: item.products?.product_name || "Unknown Product",
+          quantity: qty,
+          purchase_price: price,
+          line_total: Math.round(qty * price * 100) / 100,
+        };
+      }),
     }));
 
     return sendSuccess(res, {

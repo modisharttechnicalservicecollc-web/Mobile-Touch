@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { BarChart3, IndianRupee, Receipt, TrendingUp, Wallet } from "lucide-react";
+import { BarChart3, IndianRupee, Receipt, RefreshCw, Smartphone, TrendingUp, Wallet } from "lucide-react";
 import { apiFetch } from "./lib/api";
 import { downloadXlsxWorkbook, type XlsxSheet } from "./accountingExport";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
@@ -174,15 +174,21 @@ export default function Reports({ role = "admin" }: { role?: string }) {
       <PageHeader
         icon={<BarChart3 size={20} strokeWidth={2} />}
         title="Business Reports"
-        subtitle="Sales, bills, gross profit, expenses and top products"
+        subtitle={
+          isOwner
+            ? "Sales, bills, gross profit, expenses and top products"
+            : "Sales, bills, expenses and top products"
+        }
         secondaryActions={
           <button
             type="button"
             className="module-secondary"
             disabled={loading}
             onClick={() => void loadReport()}
+            style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
           >
-            {loading ? "Loading..." : "↻ Refresh"}
+            <RefreshCw size={15} strokeWidth={2} />
+            <span>{loading ? "Loading..." : "Refresh"}</span>
           </button>
         }
         primaryAction={
@@ -342,7 +348,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
                   </div>
                 </div>
                 {data.dailySeries.length === 0 ? (
-                  <EmptyState icon="🧾" message="No bills recorded for this range." />
+                  <EmptyState icon={<Receipt size={28} strokeWidth={1.8} />} message="No bills recorded for this range." />
                 ) : (
                   <div className="chart-bars">
                     {data.dailySeries.slice(-14).map((d) => {
@@ -369,7 +375,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
                   </div>
                 </div>
                 {data.dailySeries.length === 0 ? (
-                  <EmptyState icon="💰" message="No sales recorded for this range." />
+                  <EmptyState icon={<IndianRupee size={28} strokeWidth={1.8} />} message="No sales recorded for this range." />
                 ) : (
                   <div style={{ overflowX: "auto" }}>
                     <table className="mobile-stack-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
@@ -410,7 +416,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
                   </div>
                 </div>
                 {data.dailySeries.length === 0 ? (
-                  <EmptyState icon="📈" message="No sales recorded for this range." />
+                  <EmptyState icon={<TrendingUp size={28} strokeWidth={1.8} />} message="No sales recorded for this range." />
                 ) : (
                   <div className="chart-bars svp-bars">
                     {data.dailySeries.slice(-14).map((d) => {
@@ -438,7 +444,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
                   </div>
                 </div>
                 {data.dailySeries.length === 0 ? (
-                  <EmptyState icon="📈" message="No profit data for this range." />
+                  <EmptyState icon={<TrendingUp size={28} strokeWidth={1.8} />} message="No profit data for this range." />
                 ) : (
                   <div style={{ overflowX: "auto" }}>
                     <table className="mobile-stack-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
@@ -474,7 +480,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
                 </div>
               </div>
               {data.expensesByCategory.length === 0 ? (
-                <EmptyState icon="💸" message="No expenses recorded in this date range." />
+                <EmptyState icon={<Wallet size={28} strokeWidth={1.8} />} message="No expenses recorded in this date range." />
               ) : (
                 <div className="split-list">
                   {data.expensesByCategory.map((cat) => {
@@ -505,7 +511,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
                 </div>
               </div>
               {(data.topProducts || []).length === 0 ? (
-                <EmptyState icon="📱" message="No products sold in this date range." />
+                <EmptyState icon={<Smartphone size={28} strokeWidth={1.8} />} message="No products sold in this date range." />
               ) : (
                 <div style={{ overflowX: "auto" }}>
                   <table className="mobile-stack-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>

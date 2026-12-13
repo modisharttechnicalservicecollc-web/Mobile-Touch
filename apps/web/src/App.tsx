@@ -1,17 +1,22 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   BarChart3,
+  Bell,
   Boxes,
   Calculator,
   FileBarChart2,
   LayoutDashboard,
+  Maximize2,
   Menu,
+  Minimize2,
+  Moon,
   PackagePlus,
   Receipt,
   ScrollText,
   Settings as SettingsIcon,
   ShoppingCart,
   Smartphone,
+  Sun,
   Truck,
   UserCog,
   Users,
@@ -737,7 +742,7 @@ function AppShell() {
                     aria-label="Alerts"
                     onClick={() => setAlertsOpen((open) => !open)}
                   >
-                    🔔
+                    <Bell size={16} strokeWidth={2} />
                     {alertsSummary.totalCount > 0 && (
                       <span className="alerts-badge">{alertsSummary.totalCount}</span>
                     )}
@@ -773,7 +778,7 @@ function AppShell() {
                 title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
                 onClick={toggleFullscreen}
               >
-                {isFullscreen ? "🗗" : "⛶"}
+                {isFullscreen ? <Minimize2 size={16} strokeWidth={2} /> : <Maximize2 size={16} strokeWidth={2} />}
               </button>
 
               <button
@@ -781,8 +786,19 @@ function AppShell() {
                 className="theme-toggle-btn"
                 onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
                 title="Toggle light or dark mode"
+                style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
               >
-                {theme === "light" ? "☾ Dark" : "☀ Light"}
+                {theme === "light" ? (
+                  <>
+                    <Moon size={15} strokeWidth={2} />
+                    <span>Dark</span>
+                  </>
+                ) : (
+                  <>
+                    <Sun size={15} strokeWidth={2} />
+                    <span>Light</span>
+                  </>
+                )}
               </button>
 
               <div className="user-menu-wrap">

@@ -118,7 +118,7 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
     const fromIso = getBusinessDayBounds(fromDate).fromIso;
     const toIso = getBusinessDayBounds(toDate).toIso;
 
-    const [salesRes, expensesRes, purchasesRes, branchesRes] = await Promise.all([
+    const [salesRes, expensesRes, expenseCategoriesRes, purchasesRes, branchesRes] = await Promise.all([
       (() => {
         let q = supabaseAdmin
           .from("sales")
@@ -136,13 +136,16 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
       (() => {
         let q = supabaseAdmin
           .from("expenses")
-          .select("id, branch_id, amount, expense_date, expense_categories(category_name)")
+          .select("id, branch_id, category_id, amount, expense_date")
           .gte("expense_date", fromDate)
           .lte("expense_date", toDate)
           .limit(2000);
         if (branchFilter) q = q.eq("branch_id", branchFilter);
         return q;
       })(),
+      supabaseAdmin
+        .from("expense_categories")
+        .select("id, category_name"),
       profile.role === "owner"
         ? supabaseAdmin
             .from("purchases")
@@ -158,8 +161,26 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
         .order("branch_code"),
     ]);
 
-    const failed = [salesRes.error, expensesRes.error, purchasesRes.error, branchesRes.error].find(Boolean);
+    const failed = [
+      salesRes.error,
+      expensesRes.error,
+      expenseCategoriesRes.error,
+      purchasesRes.error,
+      branchesRes.error,
+    ].find(Boolean);
     if (failed) throw failed;
+
+    const expenseCategoryNameMap = new Map(
+      (expenseCategoriesRes.data || []).map((c) => [c.id, c.category_name])
+    );
+    const enrichedExpenses = (expensesRes.data || []).map((exp) => ({
+      ...exp,
+      category_name:
+        expenseCategoryNameMap.get(exp.category_id) ||
+        exp.expense_categories?.category_name ||
+        exp.category_name ||
+        "Uncategorized",
+    }));
 
     const costByProductBranch = new Map();
     for (const purchase of purchasesRes.data || []) {
@@ -182,7 +203,7 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
 
     const report = computeBusinessReport({
       salesRows: salesRes.data || [],
-      expenseRows: expensesRes.data || [],
+      expenseRows: enrichedExpenses,
       costByProductBranch,
       timeZone: getBusinessTimeZone(),
     });

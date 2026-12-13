@@ -315,3 +315,169 @@ test("reports endpoints strip profit for admin and return 403 for profit tab/end
     supabaseAdmin.from = origFrom;
   }
 });
+
+test("GET /api/purchases does not select non-existent purchase_items.line_total and computes line_total in JS", async () => {
+  const express = require("express");
+  const http = require("http");
+  const supabaseAdmin = require("../supabase");
+
+  const origAuth = supabaseAdmin.auth.getUser;
+  const origFrom = supabaseAdmin.from;
+  let capturedSelect = "";
+
+  supabaseAdmin.auth.getUser = async () => ({
+    data: { user: { id: "user-1", email: "owner@example.com" } },
+    error: null,
+  });
+  supabaseAdmin.from = (table) => {
+    if (table === "profiles") {
+      return {
+        select() { return this; },
+        eq() { return this; },
+        in() { return this; },
+        single: async () => ({
+          data: { id: "user-1", role: "owner", branch_id: "b1", is_active: true },
+          error: null,
+        }),
+        then(resolve) {
+          return resolve({ data: [{ id: "user-1", full_name: "Arjun Owner" }], error: null });
+        },
+      };
+    }
+    return {
+      select(cols) {
+        if (table === "purchases") capturedSelect = String(cols || "");
+        return this;
+      },
+      eq() { return this; },
+      gte() { return this; },
+      lte() { return this; },
+      order() { return this; },
+      limit() { return this; },
+      then(resolve) {
+        return resolve({
+          data: [{
+            id: "pur-1",
+            purchase_number: "PUR-100",
+            branch_id: "b1",
+            supplier_id: null,
+            supplier_name: "Apex",
+            purchase_date: "2026-12-13",
+            total_amount: 1700,
+            notes: "",
+            status: "completed",
+            created_by: "user-1",
+            created_at: "2026-12-13T08:00:00.000Z",
+            branches: { branch_code: "BR1", branch_name: "Main" },
+            suppliers: null,
+            purchase_items: [{
+              id: "pi-1",
+              product_id: "p1",
+              quantity: 2,
+              purchase_price: 850,
+              products: { product_code: "MT-1", product_name: "Case" },
+            }],
+          }],
+          error: null,
+        });
+      },
+    };
+  };
+
+  delete require.cache[require.resolve("../routes/purchases")];
+  const purchasesRouter = require("../routes/purchases");
+  const app = express();
+  app.use("/api/purchases", purchasesRouter);
+
+  const server = http.createServer(app);
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address();
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/purchases`, {
+      headers: { Authorization: "Bearer tok" },
+    }).then((r) => r.json().then((j) => ({ status: r.status, j })));
+
+    assert.equal(res.status, 200);
+    assert.ok(!capturedSelect.includes("line_total"), `Unexpected line_total in select: ${capturedSelect}`);
+    assert.equal(res.j.data.purchases[0].items[0].line_total, 1700);
+    assert.equal(res.j.data.purchases[0].created_by_name, "Arjun Owner");
+  } finally {
+    await new Promise((r) => server.close(r));
+    supabaseAdmin.auth.getUser = origAuth;
+    supabaseAdmin.from = origFrom;
+  }
+});
+
+test("GET /api/reports/overview maps expense category names via category_id", async () => {
+  const express = require("express");
+  const http = require("http");
+  const supabaseAdmin = require("../supabase");
+
+  const origAuth = supabaseAdmin.auth.getUser;
+  const origFrom = supabaseAdmin.from;
+
+  supabaseAdmin.auth.getUser = async () => ({
+    data: { user: { id: "user-1", email: "owner@example.com" } },
+    error: null,
+  });
+  supabaseAdmin.from = (table) => {
+    if (table === "profiles") {
+      return {
+        select() { return this; },
+        eq() { return this; },
+        single: async () => ({
+          data: { id: "user-1", role: "owner", branch_id: "b1", is_active: true },
+          error: null,
+        }),
+      };
+    }
+    return {
+      select() { return this; },
+      eq() { return this; },
+      gte() { return this; },
+      lt() { return this; },
+      lte() { return this; },
+      order() { return this; },
+      limit() { return this; },
+      then(resolve) {
+        if (table === "expenses") {
+          return resolve({
+            data: [{ id: "e1", branch_id: "b1", category_id: "cat-rent", amount: 5000, expense_date: "2026-12-13" }],
+            error: null,
+          });
+        }
+        if (table === "expense_categories") {
+          return resolve({
+            data: [{ id: "cat-rent", category_name: "Rent" }],
+            error: null,
+          });
+        }
+        return resolve({ data: [], error: null });
+      },
+    };
+  };
+
+  delete require.cache[require.resolve("../routes/reports")];
+  const reportsRouter = require("../routes/reports");
+  const app = express();
+  app.use("/api/reports", reportsRouter);
+
+  const server = http.createServer(app);
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address();
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/reports/overview`, {
+      headers: { Authorization: "Bearer tok" },
+    }).then((r) => r.json().then((j) => ({ status: r.status, j })));
+
+    assert.equal(res.status, 200);
+    assert.equal(res.j.data.expensesByCategory[0].category_name, "Rent");
+    assert.equal(res.j.data.expensesByCategory[0].amount, 5000);
+  } finally {
+    await new Promise((r) => server.close(r));
+    supabaseAdmin.auth.getUser = origAuth;
+    supabaseAdmin.from = origFrom;
+  }
+});

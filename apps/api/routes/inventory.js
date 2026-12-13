@@ -178,7 +178,7 @@ router.get("/availability", authenticate({ roles: ["owner", "admin", "staff"] })
 router.use(authenticate({ roles: ["owner", "admin"] }));
 
 async function fetchBranchInventoryCore(branchId) {
-  const [productsRes, stockRes, costRpcRes] = await Promise.all([
+  const [productsRes, stockRes, costRpcRes, adjustmentCountRes] = await Promise.all([
     supabaseAdmin
       .from("products")
       .select(
@@ -195,6 +195,12 @@ async function fetchBranchInventoryCore(branchId) {
     supabaseAdmin.rpc("get_latest_purchase_costs", {
       p_branch_id: branchId,
     }),
+
+    supabaseAdmin
+      .from("audit_logs")
+      .select("id", { count: "exact", head: true })
+      .eq("branch_id", branchId)
+      .eq("action", "stock_adjusted"),
   ]);
 
   if (productsRes.error) throw productsRes.error;
@@ -251,6 +257,7 @@ async function fetchBranchInventoryCore(branchId) {
     products: productsRes.data || [],
     stock: stockRes.data || [],
     costMap,
+    adjustmentHistoryCount: Number(adjustmentCountRes?.count ?? 0),
   };
 }
 
@@ -318,7 +325,7 @@ router.get("/", async (req, res) => {
       core = await fetchBranchInventoryCore(branchId);
     }
 
-    const { products, stock, costMap } = core;
+    const { products, stock, costMap, adjustmentHistoryCount } = core;
 
     const stockMap = new Map(
       (stock || []).map((item) => [item.product_id, item])
@@ -366,6 +373,7 @@ router.get("/", async (req, res) => {
         out_of_stock_products: inventory.filter(
           (item) => item.stock_status_key === "out_of_stock"
         ).length,
+        adjustment_history_count: adjustmentHistoryCount,
       } } });
   } catch (error) {
     console.error("Inventory GET error:", error);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Smartphone } from "lucide-react";
+import { Smartphone, Tag } from "lucide-react";
 import { apiFetch } from "./lib/api";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import {
@@ -543,7 +543,7 @@ export default function Products() {
 
     {categories.length === 0 ? (
       <EmptyState
-        icon="🏷️"
+        icon={<Tag size={28} strokeWidth={1.8} />}
         message="No product categories yet. Add your first category above."
       />
     ) : (
@@ -839,7 +839,7 @@ export default function Products() {
 
         {filteredProducts.length === 0 ? (
           <EmptyState
-            icon="📱"
+            icon={<Smartphone size={28} strokeWidth={1.8} />}
             message="No products match the selected tab or search filters."
             action={
               search || categoryFilter ? (
@@ -921,7 +921,7 @@ export default function Products() {
                                 flexShrink: 0,
                               }}
                             >
-                              📱
+                              <Smartphone size={18} strokeWidth={1.8} />
                             </div>
                           )}
                           <div>

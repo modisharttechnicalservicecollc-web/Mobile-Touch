@@ -30,6 +30,7 @@ export type InventoryResponse = {
     total_stock_value?: number;
     low_stock_products: number;
     out_of_stock_products: number;
+    adjustment_history_count?: number;
   };
   error?: string;
 };

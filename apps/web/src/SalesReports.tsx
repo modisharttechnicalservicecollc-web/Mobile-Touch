@@ -819,7 +819,7 @@ export default function SalesReports({
         ) : filteredSales.length === 0 ? (
           <div style={{ padding: "16px" }}>
             <EmptyState
-              icon="🧾"
+              icon={<Receipt size={28} strokeWidth={1.8} />}
               message="No bills match the current tab or search filters."
               action={
                 search || filter !== "all" || exportFromDate || exportToDate ? (

@@ -805,7 +805,14 @@ function Inventory() {
                   (t) => t.status === "in_transit" || t.status === "pending"
                 ).length,
               },
-              { key: "history", label: "History", count: adjustmentHistory.length },
+              {
+                key: "history",
+                label: "History",
+                count:
+                  adjustmentHistory.length > 0
+                    ? adjustmentHistory.length
+                    : (data.summary.adjustment_history_count ?? 0),
+              },
               { key: "bulk", label: "Bulk update" },
             ]}
           />
@@ -948,7 +955,7 @@ function Inventory() {
               {/* Inventory Table */}
               {filteredItems.length === 0 ? (
                 <EmptyState
-                  icon="📦"
+                  icon={<Boxes size={28} strokeWidth={1.8} />}
                   message={
                     activeTab === "low_stock"
                       ? "No low stock or out-of-stock products in this branch."
@@ -1364,27 +1371,11 @@ function Inventory() {
                             data-label="Adjusted By"
                             style={{
                               padding: "12px",
-                              fontSize: "12px",
-                              color: "#64748b",
-                              maxWidth: "180px",
-                              overflowWrap: "anywhere",
+                              fontSize: "13px",
+                              color: "var(--text-primary)",
                             }}
                           >
-                            <div>
-                              <strong>{item.user_name || "Unknown user"}</strong>
-                              {item.user_id && (
-                                <div
-                                  style={{
-                                    marginTop: "4px",
-                                    fontSize: "11px",
-                                    color: "#94a3b8",
-                                    overflowWrap: "anywhere",
-                                  }}
-                                >
-                                  {item.user_id}
-                                </div>
-                              )}
-                            </div>
+                            <strong>{item.user_name || "Unknown user"}</strong>
                           </td>
                         </tr>
                       );
