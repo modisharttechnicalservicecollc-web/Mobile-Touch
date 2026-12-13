@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Ban, Boxes, Hash, IndianRupee } from "lucide-react";
 import { apiFetch } from "./lib/api";
 import { getCached, setCached, invalidateCache } from "./lib/clientCache";
+import { resolveSingleBranchId } from "./lib/branchSelection";
 import { formatBusinessDateTime } from "./lib/dateTime";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import {
@@ -30,7 +31,13 @@ import type {
 
 type InventoryTab = "stock" | "low_stock" | "transfers" | "history" | "bulk";
 
-function Inventory() {
+function Inventory({
+  selectedBranchId,
+  onSelectBranchId,
+}: {
+  selectedBranchId?: string;
+  onSelectBranchId?: (branchId: string) => void;
+}) {
   const [data, setData] = useState<InventoryResponse | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranch, setSelectedBranch] = useState("");
@@ -178,10 +185,10 @@ function Inventory() {
           throw new Error("No active or permitted branch available");
         }
 
-        const firstBranchId = availableBranches[0].id;
-        setSelectedBranch(firstBranchId);
+        const initialBranchId = resolveSingleBranchId(availableBranches, selectedBranchId);
+        setSelectedBranch(initialBranchId);
 
-        await loadInventory(firstBranchId);
+        await loadInventory(initialBranchId);
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Unable to initialize inventory"
@@ -191,7 +198,25 @@ function Inventory() {
     }
 
     void initializeInventory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadInventory]);
+
+  useEffect(() => {
+    if (!selectedBranchId || branches.length === 0) return;
+    if (
+      branches.some((b) => b.id === selectedBranchId) &&
+      selectedBranchId !== selectedBranch
+    ) {
+      const timer = window.setTimeout(() => {
+        setSelectedBranch(selectedBranchId);
+        setSelectedItem(null);
+        setShowTransferForm(false);
+        void loadInventory(selectedBranchId);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [selectedBranchId, branches, selectedBranch, loadInventory]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -206,6 +231,7 @@ function Inventory() {
 
   function handleBranchChange(branchId: string) {
     setSelectedBranch(branchId);
+    onSelectBranchId?.(branchId);
     setSelectedItem(null);
     setShowTransferForm(false);
     setBulkRows([]);

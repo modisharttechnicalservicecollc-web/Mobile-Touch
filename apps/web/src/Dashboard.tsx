@@ -246,6 +246,7 @@ export default function Dashboard({
   role,
   branchId,
   selectedBranchId = "",
+  selectedBranchName,
   shopName = "Mobile Touch",
   onNavigate,
   onReorder,
@@ -253,6 +254,7 @@ export default function Dashboard({
   role: "owner" | "admin" | "staff";
   branchId: string | null;
   selectedBranchId?: string;
+  selectedBranchName?: string;
   shopName?: string;
   onNavigate: (page: string) => void;
   onReorder?: (productId: string, targetBranchId: string) => void;
@@ -403,7 +405,12 @@ export default function Dashboard({
     <>
       <div className="welcome-banner">
         <div>
-          <h1>Welcome to {shopName}</h1>
+          <h1>
+            Welcome to{" "}
+            {role === "owner"
+              ? selectedBranchName || (selectedBranchId ? shopName : "All Branches")
+              : selectedBranchName || shopName}
+          </h1>
           <p>
             {data.products.toLocaleString("en-IN")}{" "}
             {data.products === 1 ? "product" : "products"} ·{" "}

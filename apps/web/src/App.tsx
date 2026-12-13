@@ -29,6 +29,7 @@ import Auth from "./Auth";
 import { supabase } from "./lib/supabase";
 import { apiFetch } from "./lib/api";
 import { classifyAuthTransition } from "./lib/authSessionTransition";
+import { readStoredOwnerBranch, writeStoredOwnerBranch } from "./lib/branchSelection";
 import {
   applyBrandingToDocument,
   DEFAULT_BRANDING,
@@ -166,7 +167,11 @@ function AppShell() {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const [branches, setBranches] = useState<BranchOption[]>([]);
-  const [selectedBranchId, setSelectedBranchId] = useState("");
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(() => readStoredOwnerBranch());
+  const handleSelectBranch = useCallback((nextBranchId: string) => {
+    setSelectedBranchId(nextBranchId);
+    writeStoredOwnerBranch(nextBranchId);
+  }, []);
   const [prefillReorder, setPrefillReorder] = useState<{
     productId: string;
     branchId: string;
@@ -749,7 +754,7 @@ function AppShell() {
                   aria-label="Select active branch"
                   className="topbar-branch-select"
                   value={selectedBranchId}
-                  onChange={(e) => setSelectedBranchId(e.target.value)}
+                  onChange={(e) => handleSelectBranch(e.target.value)}
                 >
                   <option value="">All Branches</option>
                   {branches.map((b) => (
@@ -867,21 +872,36 @@ function AppShell() {
                 <Dashboard
                   role={profile.role}
                   branchId={profile.branch_id}
-                  selectedBranchId={selectedBranchId}
+                  selectedBranchId={profile.role === "owner" ? selectedBranchId : ""}
+                  selectedBranchName={
+                    profile.role === "owner"
+                      ? selectedBranchId
+                        ? branches.find((b) => b.id === selectedBranchId)?.branch_name || branding.shop_name
+                        : "All Branches"
+                      : branding.shop_name
+                  }
                   shopName={branding.shop_name}
                   onNavigate={handleNavigate}
                   onReorder={handleReorder}
                 />
               ) : active === "Products" ? (
-                <Products />
+                <Products
+                  selectedBranchId={profile.role === "owner" ? selectedBranchId : undefined}
+                  onSelectBranchId={profile.role === "owner" ? handleSelectBranch : undefined}
+                />
               ) : active === "Inventory & Stock" ? (
-                <Inventory />
+                <Inventory
+                  selectedBranchId={profile.role === "owner" ? selectedBranchId : undefined}
+                  onSelectBranchId={profile.role === "owner" ? handleSelectBranch : undefined}
+                />
               ) : active === "Billing" ? (
                 <Billing userId={session.user.id} />
               ) : active === "Purchases" ? (
                 <Purchases
                   prefillReorder={prefillReorder}
                   onConsumePrefill={handleConsumePrefill}
+                  selectedBranchId={profile.role === "owner" ? selectedBranchId : undefined}
+                  onSelectBranchId={profile.role === "owner" ? handleSelectBranch : undefined}
                 />
               ) : active === "Customers" ? (
                 <Customers />
@@ -889,7 +909,11 @@ function AppShell() {
                 <Suppliers />
               ) : active === "Reports" &&
                 (profile.role === "owner" || profile.role === "admin") ? (
-                <Reports role={profile.role} />
+                <Reports
+                  role={profile.role}
+                  selectedBranchId={profile.role === "owner" ? selectedBranchId : undefined}
+                  onSelectBranchId={profile.role === "owner" ? handleSelectBranch : undefined}
+                />
               ) : active === "Accounting" && profile.role === "owner" ? (
                 <Accounting />
               ) : active === "Audit Logs" && profile.role === "owner" ? (
@@ -897,20 +921,33 @@ function AppShell() {
               ) : active === "Sales Reports" ? (
                 <SalesReports
                   role={profile.role}
+                  selectedBranchId={profile.role === "owner" ? selectedBranchId : ""}
                   onNavigate={handleNavigate}
                   onBreadcrumbSubChange={setBreadcrumbSub}
                 />
               ) : active === "Expenses" &&
                 (profile.role === "owner" || profile.role === "admin") ? (
-                <Expenses role={profile.role} branchId={profile.branch_id} />
+                <Expenses
+                  role={profile.role}
+                  branchId={profile.branch_id}
+                  selectedBranchId={profile.role === "owner" ? selectedBranchId : undefined}
+                  onSelectBranchId={profile.role === "owner" ? handleSelectBranch : undefined}
+                />
               ) : active === "Cash Closing" &&
                 (profile.role === "owner" || profile.role === "admin") ? (
-                <CashClosing role={profile.role} branchId={profile.branch_id} />
+                <CashClosing
+                  role={profile.role}
+                  branchId={profile.branch_id}
+                  selectedBranchId={profile.role === "owner" ? selectedBranchId : undefined}
+                  onSelectBranchId={profile.role === "owner" ? handleSelectBranch : undefined}
+                />
               ) : active === "Staff & Users" && profile.role === "owner" ? (
                 <StaffUsers />
               ) : active === "Settings" &&
                 (profile.role === "owner" || profile.role === "admin") ? (
                 <Settings
+                  selectedBranchId={profile.role === "owner" ? selectedBranchId : undefined}
+                  onSelectBranchId={profile.role === "owner" ? handleSelectBranch : undefined}
                   onBrandingUpdated={() => void refreshBranding(profile.branch_id)}
                   onNavigate={handleNavigate}
                 />

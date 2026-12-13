@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { Settings as SettingsIcon } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import { apiFetch } from "./lib/api";
+import { resolveSingleBranchId } from "./lib/branchSelection";
 import { formatBusinessLongDate } from "./lib/dateTime";
 import { printInvoice } from "./components/billing/invoicePrint";
 import {
@@ -101,9 +102,13 @@ function formFromBranch(branch: Branch): BranchForm {
 type SettingsTab = "shop" | "branches" | "invoice" | "staff" | "data";
 
 export default function Settings({
+  selectedBranchId,
+  onSelectBranchId,
   onBrandingUpdated,
   onNavigate,
 }: {
+  selectedBranchId?: string;
+  onSelectBranchId?: (branchId: string) => void;
   onBrandingUpdated?: () => void;
   onNavigate?: (page: string) => void;
 }) {
@@ -149,7 +154,12 @@ export default function Settings({
       setProfile(result.profile);
       setBranches(result.branches || []);
       setFullName(result.profile.full_name || "");
-      const branch = result.branches?.find((item: Branch) => item.id === result.profile.branch_id) || result.branches?.[0];
+      const targetId = resolveSingleBranchId(
+        result.branches || [],
+        selectedBranchId,
+        result.profile.branch_id || undefined
+      );
+      const branch = result.branches?.find((item: Branch) => item.id === targetId) || result.branches?.[0];
       if (branch) {
         setSelectedBranch(branch.id);
         setBranchForm(formFromBranch(branch));
@@ -159,7 +169,7 @@ export default function Settings({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selectedBranchId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -170,6 +180,7 @@ export default function Settings({
 
   function handleBranchSelect(id: string) {
     setSelectedBranch(id);
+    onSelectBranchId?.(id);
     const branch = branches.find((item) => item.id === id);
     if (branch) setBranchForm(formFromBranch(branch));
   }

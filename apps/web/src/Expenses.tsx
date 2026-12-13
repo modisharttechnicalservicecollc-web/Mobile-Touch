@@ -42,11 +42,25 @@ const today = () => {
 const money = (value: number | string) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(Number(value) || 0);
 
-export default function Expenses({ role, branchId }: { role: "owner" | "admin"; branchId: string | null }) {
+export default function Expenses({
+  role,
+  branchId,
+  selectedBranchId,
+  onSelectBranchId,
+}: {
+  role: "owner" | "admin";
+  branchId: string | null;
+  selectedBranchId?: string;
+  onSelectBranchId?: (branchId: string) => void;
+}) {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [selectedBranch, setSelectedBranch] = useState(branchId || "");
+  const [localBranch, setLocalBranch] = useState(branchId || "");
+  const selectedBranch =
+    role === "owner" && selectedBranchId !== undefined
+      ? selectedBranchId
+      : localBranch;
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [form, setForm] = useState<ExpenseForm>({
@@ -100,17 +114,26 @@ export default function Expenses({ role, branchId }: { role: "owner" | "admin"; 
       setExpenses(result.expenses || []);
       setBranches(result.branches || []);
       setCategories(result.categories || []);
-      if (!selectedBranch) {
+      if (role !== "owner" && !selectedBranch) {
         const defaultBranch = branchId || result.branches?.[0]?.id || "";
-        setSelectedBranch(defaultBranch);
+        setLocalBranch(defaultBranch);
         setForm((current) => ({ ...current, branch_id: defaultBranch }));
+      } else if (role === "owner" && result.branches?.length) {
+        setForm((current) => ({
+          ...current,
+          branch_id:
+            selectedBranch ||
+            current.branch_id ||
+            result.branches[0]?.id ||
+            "",
+        }));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load expenses.");
     } finally {
       setLoading(false);
     }
-  }, [branchId, from, selectedBranch, to]);
+  }, [branchId, from, role, selectedBranch, to]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -269,7 +292,7 @@ export default function Expenses({ role, branchId }: { role: "owner" | "admin"; 
           <div className="module-total"><small>Total for selected filters</small><strong>{money(total)}</strong></div>
         </div>
         <div className="module-filters">
-          {role === "owner" && <label>Branch<select value={selectedBranch} onChange={(e) => { setSelectedBranch(e.target.value); setForm((current) => ({ ...current, branch_id: e.target.value })); }}><option value="">All branches</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.branch_name}</option>)}</select></label>}
+          {role === "owner" && <label>Branch<select value={selectedBranch} onChange={(e) => { const next = e.target.value; setLocalBranch(next); onSelectBranchId?.(next); setForm((current) => ({ ...current, branch_id: next || current.branch_id })); }}><option value="">All branches</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.branch_name}</option>)}</select></label>}
           <label>From date<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
           <label>To date<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
           <button type="button" className="module-secondary" onClick={() => { setFrom(""); setTo(""); }}>Clear dates</button>

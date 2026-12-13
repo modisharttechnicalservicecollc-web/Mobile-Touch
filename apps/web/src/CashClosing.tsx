@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { apiFetch } from "./lib/api";
+import { readLastSingleBranch } from "./lib/branchSelection";
 import {
   PAYMENT_METHOD_LABELS,
   SALE_PAYMENT_METHODS,
@@ -81,12 +82,22 @@ const round2 = (value: number) => Math.round((Number(value) || 0) * 100) / 100;
 export default function CashClosing({
   role,
   branchId,
+  selectedBranchId,
+  onSelectBranchId,
 }: {
   role: "owner" | "admin";
   branchId: string | null;
+  selectedBranchId?: string;
+  onSelectBranchId?: (branchId: string) => void;
 }) {
   const [branches, setBranches] = useState<Branch[]>([]);
-  const [selectedBranch, setSelectedBranch] = useState(branchId || "");
+  const [localBranch, setLocalBranch] = useState(() =>
+    role === "owner"
+      ? selectedBranchId || readLastSingleBranch() || branchId || ""
+      : branchId || ""
+  );
+  const selectedBranch =
+    role === "owner" && selectedBranchId ? selectedBranchId : localBranch;
   const [selectedDate, setSelectedDate] = useState(todayInBusinessTz);
   const [liveSummary, setLiveSummary] = useState<LiveSummary | null>(null);
   const [existingClosing, setExistingClosing] =
@@ -103,7 +114,11 @@ export default function CashClosing({
   const [editing, setEditing] = useState(false);
 
   const [history, setHistory] = useState<CashClosingRecord[]>([]);
-  const [historyBranch, setHistoryBranch] = useState(branchId || "");
+  const [localHistoryBranch, setLocalHistoryBranch] = useState(branchId || "");
+  const historyBranch =
+    role === "owner" && selectedBranchId !== undefined
+      ? selectedBranchId
+      : localHistoryBranch;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -125,7 +140,7 @@ export default function CashClosing({
 
       setBranches(result.branches || []);
       if (!selectedBranch && result.branch_id) {
-        setSelectedBranch(result.branch_id);
+        setLocalBranch(result.branch_id);
       }
       setLiveSummary(result.live_summary || null);
       setExistingClosing(result.existing_closing || null);
@@ -333,7 +348,11 @@ export default function CashClosing({
               Branch
               <select
                 value={selectedBranch}
-                onChange={(e) => setSelectedBranch(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setLocalBranch(next);
+                  onSelectBranchId?.(next);
+                }}
               >
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -667,7 +686,11 @@ export default function CashClosing({
               Filter Branch{" "}
               <select
                 value={historyBranch}
-                onChange={(e) => setHistoryBranch(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setLocalHistoryBranch(next);
+                  onSelectBranchId?.(next);
+                }}
               >
                 <option value="">All branches</option>
                 {branches.map((b) => (

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PackagePlus } from "lucide-react";
 import { apiFetch } from "./lib/api";
 import { getCached, setCached, invalidateCache } from "./lib/clientCache";
+import { resolveSingleBranchId } from "./lib/branchSelection";
 import { formatBusinessDate, formatBusinessDateTime } from "./lib/dateTime";
 import { downloadXlsxWorkbook } from "./accountingExport";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
@@ -91,9 +92,13 @@ function createPurchaseNumber() {
 export default function Purchases({
   prefillReorder,
   onConsumePrefill,
+  selectedBranchId,
+  onSelectBranchId,
 }: {
   prefillReorder?: { productId: string; branchId: string } | null;
   onConsumePrefill?: () => void;
+  selectedBranchId?: string;
+  onSelectBranchId?: (branchId: string) => void;
 }) {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [activeTab, setActiveTab] = useRememberedTab<PurchaseTab>(
@@ -107,7 +112,9 @@ export default function Purchases({
   const [historyFrom, setHistoryFrom] = useState("");
   const [historyTo, setHistoryTo] = useState("");
   const [historySearch, setHistorySearch] = useState("");
-  const [historyBranchId, setHistoryBranchId] = useState("");
+  const [localHistoryBranchId, setLocalHistoryBranchId] = useState("");
+  const historyBranchId =
+    selectedBranchId !== undefined ? selectedBranchId : localHistoryBranchId;
   const [selectedPurchase, setSelectedPurchase] = useState<PurchaseHistoryRecord | null>(null);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -195,10 +202,13 @@ export default function Purchases({
         setCached("products:default", productResult);
         setCached("suppliers:list", supplierResult);
 
+        const availableBranches = productResult.branches || [];
         const targetBranch =
           productResult.role === "owner" && prefillReorder?.branchId
             ? prefillReorder.branchId
-            : productResult.branch_id;
+            : availableBranches.length > 0
+              ? resolveSingleBranchId(availableBranches, selectedBranchId, productResult.branch_id)
+              : productResult.branch_id;
 
         const catalogForBranch =
           targetBranch && targetBranch !== productResult.branch_id
@@ -249,6 +259,7 @@ export default function Purchases({
     try {
       setError("");
       setBranchId(id);
+      onSelectBranchId?.(id);
       setItems([]);
       setLoading(true);
       await loadProducts(id);
@@ -258,6 +269,24 @@ export default function Purchases({
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+    if (
+      selectedBranchId &&
+      branches.some((b) => b.id === selectedBranchId) &&
+      selectedBranchId !== branchId &&
+      !prefillReorder?.branchId
+    ) {
+      const timer = window.setTimeout(() => {
+        setBranchId(selectedBranchId);
+        setItems([]);
+        void fetchProductCatalog(selectedBranchId).then(applyProductCatalog).catch(() => {});
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBranchId]);
 
   function addProduct(product: Product) {
     setError("");
@@ -612,7 +641,11 @@ function handleBarcodeScan(value: string) {
                   Branch
                   <select
                     value={historyBranchId}
-                    onChange={(e) => setHistoryBranchId(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setLocalHistoryBranchId(next);
+                      onSelectBranchId?.(next);
+                    }}
                     className="module-select"
                   >
                     <option value="">All Branches</option>
@@ -664,7 +697,8 @@ function handleBarcodeScan(value: string) {
                       setHistoryFrom("");
                       setHistoryTo("");
                       setHistorySearch("");
-                      setHistoryBranchId("");
+                      setLocalHistoryBranchId("");
+                      onSelectBranchId?.("");
                     }}
                   >
                     Clear Filters

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Smartphone, Tag } from "lucide-react";
 import { apiFetch } from "./lib/api";
+import { resolveSingleBranchId, readLastSingleBranch } from "./lib/branchSelection";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import {
   EmptyState,
@@ -62,7 +63,13 @@ const emptyForm = {
 
 type ProductTab = "all" | "active" | "inactive" | "categories";
 
-export default function Products() {
+export default function Products({
+  selectedBranchId,
+  onSelectBranchId,
+}: {
+  selectedBranchId?: string;
+  onSelectBranchId?: (branchId: string) => void;
+}) {
   const [products, setProducts] = useState<Product[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -97,7 +104,8 @@ export default function Products() {
   const [success, setSuccess] = useState("");
 
   const loadProducts = useCallback(async (selectedBranch?: string) => {
-    const query = selectedBranch ? `?branch_id=${encodeURIComponent(selectedBranch)}` : "";
+    const requested = selectedBranch || selectedBranchId || readLastSingleBranch();
+    const query = requested ? `?branch_id=${encodeURIComponent(requested)}` : "";
     const result = await apiFetch<{
       products: Product[];
       branches: Branch[];
@@ -109,9 +117,12 @@ export default function Products() {
     setProducts(result.products || []);
     setBranches(result.branches || []);
     setCategories(result.categories || []);
-    setBranchId(result.branch_id || selectedBranch || "");
+    const resolved = result.branches?.length
+      ? resolveSingleBranchId(result.branches, requested, result.branch_id)
+      : result.branch_id || requested || "";
+    setBranchId(resolved);
     setRole(result.role || "");
-  }, []);
+  }, [selectedBranchId]);
 
   const loadAllCategories = useCallback(async () => {
     try {
@@ -384,6 +395,7 @@ export default function Products() {
       setSuccess("");
       setShowForm(false);
       setBranchId(id);
+      onSelectBranchId?.(id);
 
       await loadProducts(id);
     } catch (err) {

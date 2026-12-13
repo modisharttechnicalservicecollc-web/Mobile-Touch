@@ -106,10 +106,12 @@ type SalesTab = "all" | "completed" | "cancelled" | "today";
 
 export default function SalesReports({
   role = "",
+  selectedBranchId = "",
   onNavigate,
   onBreadcrumbSubChange,
 }: {
   role?: string;
+  selectedBranchId?: string;
   onNavigate?: (page: string) => void;
   onBreadcrumbSubChange?: (sub: string) => void;
 }) {
@@ -191,7 +193,11 @@ export default function SalesReports({
     setError("");
 
     try {
-      const result = await apiFetch<{ sales: Sale[] }>("/api/sales");
+      const query =
+        role === "owner" && selectedBranchId
+          ? `?branch_id=${encodeURIComponent(selectedBranchId)}`
+          : "";
+      const result = await apiFetch<{ sales: Sale[] }>(`/api/sales${query}`);
       setSales(result.sales || []);
     } catch (err) {
       setError(
@@ -200,7 +206,7 @@ export default function SalesReports({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [role, selectedBranchId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

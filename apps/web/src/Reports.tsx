@@ -95,7 +95,15 @@ function localIsoDate(offsetDays = 0) {
   return `${y}-${m}-${d}`;
 }
 
-export default function Reports({ role = "admin" }: { role?: string }) {
+export default function Reports({
+  role = "admin",
+  selectedBranchId,
+  onSelectBranchId,
+}: {
+  role?: string;
+  selectedBranchId?: string;
+  onSelectBranchId?: (branchId: string) => void;
+}) {
   const isOwner = role === "owner";
   const [activeTab, setActiveTab] = useRememberedTab<ReportTab>(
     "mt_tab_reports",
@@ -107,6 +115,8 @@ export default function Reports({ role = "admin" }: { role?: string }) {
   const [fromDate, setFromDate] = useState(() => localIsoDate(-6));
   const [toDate, setToDate] = useState(() => localIsoDate(0));
   const [branchId, setBranchId] = useState("");
+  const effectiveBranchId =
+    isOwner && selectedBranchId !== undefined ? selectedBranchId : branchId;
   const [data, setData] = useState<ReportResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -134,8 +144,8 @@ export default function Reports({ role = "admin" }: { role?: string }) {
     setError("");
     try {
       const params = new URLSearchParams({ from: fromDate, to: toDate });
-      if (role === "owner" && branchId) {
-        params.set("branch_id", branchId);
+      if (role === "owner" && effectiveBranchId) {
+        params.set("branch_id", effectiveBranchId);
       }
       const res = await apiFetch<ReportResponse>(`/api/reports/overview?${params.toString()}`);
       setData(res);
@@ -144,7 +154,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
     } finally {
       setLoading(false);
     }
-  }, [fromDate, toDate, branchId, role]);
+  }, [fromDate, toDate, effectiveBranchId, role]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -290,8 +300,12 @@ export default function Reports({ role = "admin" }: { role?: string }) {
               Branch
               <select
                 className="module-select"
-                value={branchId}
-                onChange={(e) => setBranchId(e.target.value)}
+                value={effectiveBranchId}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setBranchId(next);
+                  onSelectBranchId?.(next);
+                }}
               >
                 <option value="">All Branches</option>
                 {data?.branches.map((b) => (
