@@ -1,7 +1,13 @@
 
 import { useCallback, useEffect, useState } from "react";
+import { Receipt } from "lucide-react";
 import { apiFetch } from "./lib/api";
 import { invalidateCache } from "./lib/clientCache";
+import {
+  BUSINESS_TIMEZONE,
+  formatBusinessDateTime,
+  todayInBusinessTimeZone,
+} from "./lib/dateTime";
 import { formatPaymentMethod } from "./constants/paymentMethods";
 import { reprintSavedInvoice } from "./components/billing/reprintInvoice";
 import { shareSaleOnWhatsApp } from "./components/billing/whatsappShare";
@@ -253,11 +259,9 @@ export default function SalesReports({
     }
   };
 
-  const todayIst = new Date().toLocaleDateString("en-CA", {
-    timeZone: "Asia/Kolkata",
-  });
+  const todayIst = todayInBusinessTimeZone();
   const toIstDate = (iso: string | null | undefined) =>
-    iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : "";
+    iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: BUSINESS_TIMEZONE }) : "";
 
   const completedCount = sales.filter(
     (s) => s.status?.toLowerCase() === "completed"
@@ -311,7 +315,7 @@ export default function SalesReports({
             ],
             ...filteredSales.map((s) => [
               s.invoice_number,
-              new Date(s.invoice_date).toLocaleString("en-IN"),
+              formatBusinessDateTime(s.invoice_date),
               s.customer_name || "Walk-in",
               s.customer_mobile || "",
               formatPaymentMethod(s.payment_method),
@@ -404,7 +408,7 @@ export default function SalesReports({
             <div>
               <h2>Bill {s.invoice_number}</h2>
               <p>
-                {new Date(s.invoice_date).toLocaleString("en-IN")} ·{" "}
+                {formatBusinessDateTime(s.invoice_date)} ·{" "}
                 {detailData.branch?.branch_name || "Branch"}
               </p>
             </div>
@@ -424,14 +428,16 @@ export default function SalesReports({
               >
                 {printingId === s.id ? "Loading..." : "Re-print"}
               </button>
-              <button
-                type="button"
-                className="module-secondary"
-                disabled={sharingId === s.id}
-                onClick={() => void shareBill(summarySale)}
-              >
-                {sharingId === s.id ? "Sharing..." : "WhatsApp"}
-              </button>
+              {!isCancelled && (
+                <button
+                  type="button"
+                  className="module-secondary"
+                  disabled={sharingId === s.id}
+                  onClick={() => void shareBill(summarySale)}
+                >
+                  {sharingId === s.id ? "Sharing..." : "WhatsApp"}
+                </button>
+              )}
               {canCancelBills && !isCancelled && (
                 <button
                   type="button"
@@ -522,7 +528,7 @@ export default function SalesReports({
               <h3 style={{ margin: "0 0 12px" }}>Summary</h3>
               <div style={{ display: "grid", gap: "8px", fontSize: "13px" }}>
                 <div><strong>Invoice:</strong> {s.invoice_number}</div>
-                <div><strong>Date:</strong> {new Date(s.invoice_date).toLocaleString("en-IN")}</div>
+                <div><strong>Date:</strong> {formatBusinessDateTime(s.invoice_date)}</div>
                 <div>
                   <strong>Branch:</strong> {detailData.branch?.branch_name || "—"} (
                   {detailData.branch?.branch_code || "—"})
@@ -598,26 +604,17 @@ export default function SalesReports({
   return (
     <div style={{ padding: "24px", width: "100%", boxSizing: "border-box" }}>
       <PageHeader
-        icon="🧾"
+        icon={<Receipt size={20} strokeWidth={2} />}
         title="Sales Reports / Bill History"
         subtitle="View bills, reprints, WhatsApp shares and cancellations."
         secondaryActions={
           <button
             type="button"
+            className="module-secondary"
             onClick={loadSales}
             disabled={loading}
-            style={{
-              padding: "10px 18px",
-              border: "1px solid var(--border-color, #cbd5e1)",
-              borderRadius: "8px",
-              background: "var(--bg-surface, #ffffff)",
-              color: "var(--text-primary, #174c75)",
-              fontWeight: 600,
-              fontSize: "14px",
-              cursor: loading ? "not-allowed" : "pointer",
-            }}
           >
-            {loading ? "Loading..." : "↻ Refresh"}
+            {loading ? "Loading..." : "Refresh"}
           </button>
         }
         primaryAction={
@@ -903,7 +900,7 @@ export default function SalesReports({
                       </td>
 
                       <td data-label="Date" style={{ padding: "14px 10px", color: "var(--text-secondary, #526277)", whiteSpace: "nowrap" }}>
-                        {new Date(sale.invoice_date).toLocaleString("en-IN")}
+                        {formatBusinessDateTime(sale.invoice_date)}
                       </td>
 
                       <td data-label="Customer" style={{ padding: "14px 10px", color: "var(--text-primary, #334155)" }}>
@@ -1001,24 +998,26 @@ export default function SalesReports({
                           >
                             {printingId === sale.id ? "Loading..." : "Re-print"}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => void shareBill(sale)}
-                            disabled={sharingId === sale.id}
-                            style={{
-                              background: "#15803d",
-                              color: "#ffffff",
-                              border: "none",
-                              borderRadius: "6px",
-                              padding: "8px 11px",
-                              fontSize: "12px",
-                              fontWeight: 600,
-                              cursor: sharingId === sale.id ? "not-allowed" : "pointer",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {sharingId === sale.id ? "Sharing..." : "WhatsApp"}
-                          </button>
+                          {!isCancelled && (
+                            <button
+                              type="button"
+                              onClick={() => void shareBill(sale)}
+                              disabled={sharingId === sale.id}
+                              style={{
+                                background: "#15803d",
+                                color: "#ffffff",
+                                border: "none",
+                                borderRadius: "6px",
+                                padding: "8px 11px",
+                                fontSize: "12px",
+                                fontWeight: 600,
+                                cursor: sharingId === sale.id ? "not-allowed" : "pointer",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {sharingId === sale.id ? "Sharing..." : "WhatsApp"}
+                            </button>
+                          )}
                           {canCancelBills && (
                             <button
                               type="button"

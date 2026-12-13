@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "./lib/api";
 import { formatPaymentMethod } from "./constants/paymentMethods";
+import { formatBusinessLongDate } from "./lib/dateTime";
 import { BrandLogo } from "./components/ui/BrandLogo";
 import type { BrandingInfo } from "./lib/branding";
 
@@ -291,11 +292,7 @@ export default function PublicBillView({
             </div>
             <div>
               <strong>Date:</strong>{" "}
-              {new Date(sale.invoice_date).toLocaleDateString("en-IN", {
-                day: "2-digit",
-                month: "long",
-                year: "numeric",
-              })}
+              {formatBusinessLongDate(sale.invoice_date)}
             </div>
             <div>
               <strong>Payment:</strong> {formatPaymentMethod(sale.payment_method)}

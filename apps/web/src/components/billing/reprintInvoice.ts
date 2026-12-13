@@ -1,4 +1,5 @@
 import { apiFetch } from "../../lib/api";
+import { formatBusinessLongDate } from "../../lib/dateTime";
 import { printInvoice } from "./invoicePrint";
 import type { CartItem, InvoiceBranch } from "./types";
 
@@ -101,11 +102,7 @@ export async function reprintSavedInvoice(saleId: string): Promise<void> {
       customerMobile: savedSale.customer_mobile || "-",
       address: result.customer_address || "-",
       cashierName: result.cashier_name || "-",
-      billDate: new Date(savedSale.invoice_date).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "long",
-        year: "numeric",
-      }),
+      billDate: formatBusinessLongDate(savedSale.invoice_date),
       paymentMethod: savedSale.payment_method ?? null,
       cart: cartItems,
       gstEnabled: Boolean(savedSale.gst_enabled),

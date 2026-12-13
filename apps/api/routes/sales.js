@@ -395,13 +395,20 @@ router.post(
 
       const { data: sale, error: saleError } = await supabaseAdmin
         .from("sales")
-        .select("id, branch_id, invoice_number, customer_mobile, grand_total")
+        .select("id, branch_id, invoice_number, customer_mobile, grand_total, status")
         .eq("id", req.params.saleId)
         .maybeSingle();
 
       if (saleError) throw saleError;
       if (!sale) {
         return sendError(res, { status: 404, message: "Bill not found." });
+      }
+
+      if (String(sale.status || "").toLowerCase() === "cancelled") {
+        return sendError(res, {
+          status: 400,
+          message: "Cancelled bills cannot be shared.",
+        });
       }
 
       if (profile.role !== "owner" && sale.branch_id !== profile.branch_id) {

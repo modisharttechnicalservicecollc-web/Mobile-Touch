@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import "./Billing.css";
 import { apiFetch } from "./lib/api";
 import { invalidateCache } from "./lib/clientCache";
+import { formatBusinessLongDate } from "./lib/dateTime";
 import { type SalePaymentMethod } from "./constants/paymentMethods";
 import { printInvoice } from "./components/billing/invoicePrint";
 import { reprintSavedInvoice } from "./components/billing/reprintInvoice";
@@ -120,13 +121,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
     message: string;
   } | null>(null);
 
-  const [billDate] = useState(() =>
-    new Date().toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "long",
-      year: "numeric",
-    })
-  );
+  const [billDate] = useState(() => formatBusinessLongDate(new Date()));
 
   const billNumber = "PENDING";
 
@@ -1177,23 +1172,25 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
                         >
                           {reprintingId === bill.id ? "Loading..." : "Re-print"}
                         </button>
-                        <button
-                          type="button"
-                          className="add-button"
-                          disabled={sharingId === bill.id}
-                          onClick={async () => {
-                            try {
-                              setSharingId(bill.id);
-                              await shareSaleOnWhatsApp(bill.id);
-                            } catch (err) {
-                              toast.error(err instanceof Error ? err.message : "Unable to share bill.");
-                            } finally {
-                              setSharingId("");
-                            }
-                          }}
-                        >
-                          {sharingId === bill.id ? "Sharing..." : "WhatsApp"}
-                        </button>
+                        {String(bill.status || "").toLowerCase() !== "cancelled" && (
+                          <button
+                            type="button"
+                            className="add-button"
+                            disabled={sharingId === bill.id}
+                            onClick={async () => {
+                              try {
+                                setSharingId(bill.id);
+                                await shareSaleOnWhatsApp(bill.id);
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : "Unable to share bill.");
+                              } finally {
+                                setSharingId("");
+                              }
+                            }}
+                          >
+                            {sharingId === bill.id ? "Sharing..." : "WhatsApp"}
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

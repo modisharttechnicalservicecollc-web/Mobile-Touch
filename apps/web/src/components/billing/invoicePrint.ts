@@ -1,4 +1,5 @@
 import { formatPaymentMethod } from "../../constants/paymentMethods";
+import { formatBusinessDateTime } from "../../lib/dateTime";
 import type { CartItem, InvoiceBranch, SavedSaleTotals } from "./types";
 
 function escapeHtml(value: string) {
@@ -166,7 +167,7 @@ export function printInvoice({
         ${isCancelled ? `<div class="center"><span class="badge badge-cancel">CANCELLED</span>${cancellationReason ? `<p>${escapeHtml(cancellationReason)}</p>` : ""}</div>` : ""}
         <div class="center">${logo}<h1>${safeBranchName}</h1>${settings.subtitle ? `<p>${escapeHtml(settings.subtitle)}</p>` : ""}${branchAddress}${branchPhone}${branchGst}</div>
         <div class="rule"></div>
-        <div class="center"><strong>${escapeHtml(settings.title)}</strong>${isDuplicateCopy ? `<div><span class="badge">DUPLICATE COPY</span></div>` : ""}${isDuplicateCopy && (reprintedAt || reprintedBy) ? `<p>Reprinted${reprintedAt ? `: ${escapeHtml(new Date(reprintedAt).toLocaleString("en-IN"))}` : ""}${reprintedBy ? ` by ${escapeHtml(reprintedBy)}` : ""}</p>` : ""}</div>
+        <div class="center"><strong>${escapeHtml(settings.title)}</strong>${isDuplicateCopy ? `<div><span class="badge">DUPLICATE COPY</span></div>` : ""}${isDuplicateCopy && (reprintedAt || reprintedBy) ? `<p>Reprinted${reprintedAt ? `: ${escapeHtml(formatBusinessDateTime(reprintedAt))}` : ""}${reprintedBy ? ` by ${escapeHtml(reprintedBy)}` : ""}</p>` : ""}</div>
         <div class="meta">
           <div><span>Invoice:</span><strong>${escapeHtml(savedInvoiceNumber)}</strong></div>
           <div><span>Date:</span><span>${escapeHtml(billDate)}</span></div>
@@ -227,7 +228,7 @@ export function printInvoice({
       </style></head><body><main class="invoice">
         ${isCancelled ? `<div class="cancelled-banner">CANCELLED INVOICE${cancellationReason ? `<small>Reason: ${escapeHtml(cancellationReason)}</small>` : ""}</div>` : ""}
         <header class="header"><div class="brand">${logo}<div class="brand-info"><h1>${safeBranchName}</h1>${settings.subtitle ? `<p class="subtitle">${escapeHtml(settings.subtitle)}</p>` : ""}<div class="brand-contact">${branchAddress}${branchPhone}</div></div></div>
-          <div class="invoice-meta"><h2>${escapeHtml(settings.title)}</h2><div><strong>Invoice:</strong> ${escapeHtml(savedInvoiceNumber)}</div><div><strong>${escapeHtml(invoiceBranch?.branch_code || "")}</strong></div><div><strong>Date:</strong> ${escapeHtml(billDate)}</div><div><strong>Payment:</strong> ${escapeHtml(formatPaymentMethod(paymentMethod))}</div>${isDuplicateCopy ? `<div class="duplicate-badge">DUPLICATE COPY</div>` : ""}${isDuplicateCopy && (reprintedAt || reprintedBy) ? `<div class="reprint-meta">Reprinted${reprintedAt ? `: ${escapeHtml(new Date(reprintedAt).toLocaleString("en-IN"))}` : ""}${reprintedBy ? ` by ${escapeHtml(reprintedBy)}` : ""}</div>` : ""}${isCancelled ? `<div class="cancelled-badge">CANCELLED</div>` : ""}</div></header>
+          <div class="invoice-meta"><h2>${escapeHtml(settings.title)}</h2><div><strong>Invoice:</strong> ${escapeHtml(savedInvoiceNumber)}</div><div><strong>${escapeHtml(invoiceBranch?.branch_code || "")}</strong></div><div><strong>Date:</strong> ${escapeHtml(billDate)}</div><div><strong>Payment:</strong> ${escapeHtml(formatPaymentMethod(paymentMethod))}</div>${isDuplicateCopy ? `<div class="duplicate-badge">DUPLICATE COPY</div>` : ""}${isDuplicateCopy && (reprintedAt || reprintedBy) ? `<div class="reprint-meta">Reprinted${reprintedAt ? `: ${escapeHtml(formatBusinessDateTime(reprintedAt))}` : ""}${reprintedBy ? ` by ${escapeHtml(reprintedBy)}` : ""}</div>` : ""}${isCancelled ? `<div class="cancelled-badge">CANCELLED</div>` : ""}</div></header>
         <div class="shop-details">${branchGst}${socialLine}</div>
         <section class="details"><div><strong>Bill To</strong><br>${safeCustomerName}<br>Mobile: ${safeCustomerMobile}<br>Address: ${safeAddress}</div><div class="billed-by"><strong>Billed by</strong><br>${safeCashierName}</div></section>
         <table><thead><tr><th>Product</th><th>Qty</th><th>Rate</th><th>Amount</th>${warrantyHeading}</tr></thead><tbody>${rows}</tbody></table>

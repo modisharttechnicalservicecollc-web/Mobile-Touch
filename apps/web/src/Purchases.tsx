@@ -1,12 +1,23 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { PackagePlus } from "lucide-react";
 import { apiFetch } from "./lib/api";
 import { getCached, setCached, invalidateCache } from "./lib/clientCache";
+import { formatBusinessDate, formatBusinessDateTime } from "./lib/dateTime";
+import { downloadXlsxWorkbook } from "./accountingExport";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
+import {
+  EmptyState,
+  PageHeader,
+  StatusBadge,
+  Tabs,
+} from "./components/ui/DesignSystem";
+import { useRememberedTab } from "./components/ui/useRememberedTab";
 import {
   findProductByScanCode,
   playScanBeep,
 } from "./components/billing/barcodeScanner";
 import { useFeedback } from "./components/ui/feedbackContext";
+import "./Modules.css";
 import "./Purchases.css";
 
 const money = (value: number) =>
@@ -46,6 +57,32 @@ type PurchaseItem = {
   is_free?: boolean;
 };
 
+type PurchaseHistoryRecord = {
+  id: string;
+  purchase_number: string;
+  branch_id: string;
+  branch: { branch_code: string; branch_name: string } | null;
+  supplier_name: string;
+  purchase_date: string;
+  total_amount: number;
+  notes: string;
+  status: string;
+  created_by_name: string;
+  created_at: string;
+  items_count: number;
+  items: Array<{
+    id: string;
+    product_id: string;
+    product_code: string;
+    product_name: string;
+    quantity: number;
+    purchase_price: number;
+    line_total: number;
+  }>;
+};
+
+type PurchaseTab = "entry" | "history";
+
 function createPurchaseNumber() {
   return `PUR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 }
@@ -58,6 +95,19 @@ export default function Purchases({
   onConsumePrefill?: () => void;
 }) {
   const [branches, setBranches] = useState<Branch[]>([]);
+  const [activeTab, setActiveTab] = useRememberedTab<PurchaseTab>(
+    "mt_tab_purchases",
+    "entry",
+    ["entry", "history"]
+  );
+  const [history, setHistory] = useState<PurchaseHistoryRecord[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [historyFrom, setHistoryFrom] = useState("");
+  const [historyTo, setHistoryTo] = useState("");
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyBranchId, setHistoryBranchId] = useState("");
+  const [selectedPurchase, setSelectedPurchase] = useState<PurchaseHistoryRecord | null>(null);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [items, setItems] = useState<PurchaseItem[]>([]);
@@ -391,6 +441,7 @@ function handleBarcodeScan(value: string) {
       setPurchaseNumber(createPurchaseNumber());
 
       await loadProducts(branchId);
+      void loadPurchaseHistory();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to save purchase."
@@ -400,16 +451,379 @@ function handleBarcodeScan(value: string) {
     }
   }
 
+  const loadPurchaseHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError("");
+    try {
+      const params = new URLSearchParams();
+      if (historyFrom) params.set("from", historyFrom);
+      if (historyTo) params.set("to", historyTo);
+      if (role === "owner" && historyBranchId) {
+        params.set("branch_id", historyBranchId);
+      }
+      const qs = params.toString();
+      const res = await apiFetch<{ purchases?: PurchaseHistoryRecord[] }>(
+        `/api/purchases${qs ? `?${qs}` : ""}`
+      );
+      setHistory(res.purchases || []);
+    } catch (err) {
+      setHistoryError(
+        err instanceof Error ? err.message : "Unable to load purchase history."
+      );
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [historyFrom, historyTo, historyBranchId, role]);
+
+  useEffect(() => {
+    if (activeTab === "history") {
+      void loadPurchaseHistory();
+    }
+  }, [activeTab, loadPurchaseHistory]);
+
+  useEffect(() => {
+    if (prefillReorder) {
+      setActiveTab("entry");
+    }
+  }, [prefillReorder, setActiveTab]);
+
+  const filteredHistory = useMemo(() => {
+    const term = historySearch.trim().toLowerCase();
+    if (!term) return history;
+    return history.filter((p) =>
+      [
+        p.purchase_number,
+        p.supplier_name,
+        p.branch?.branch_name,
+        p.branch?.branch_code,
+        p.created_by_name,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(term)
+    );
+  }, [history, historySearch]);
+
+  function exportPurchaseHistoryExcel() {
+    if (filteredHistory.length === 0) return;
+    downloadXlsxWorkbook(
+      [
+        {
+          name: "Purchases",
+          rows: [
+            [
+              "Date",
+              "Purchase No.",
+              "Branch",
+              "Supplier",
+              "Items",
+              "Total (INR)",
+              "Created By",
+              "Notes",
+            ],
+            ...filteredHistory.map((p) => [
+              formatBusinessDate(p.purchase_date),
+              p.purchase_number,
+              p.branch ? `${p.branch.branch_name} (${p.branch.branch_code})` : "—",
+              p.supplier_name,
+              p.items_count,
+              Number(p.total_amount || 0),
+              p.created_by_name,
+              p.notes || "",
+            ]),
+          ],
+        },
+      ],
+      `purchase-history-${new Date().toISOString().slice(0, 10)}.xlsx`
+    );
+  }
+
   return (
     <div className="purchase-page">
-      <div className="purchase-heading">
-        <div>
-          <h1>Purchase Entry</h1>
-          <p>Record new stock purchases from suppliers.</p>
-        </div>
-        <span className="purchase-role">{role.toUpperCase()}</span>
-      </div>
+      <PageHeader
+        icon={<PackagePlus size={20} strokeWidth={2} />}
+        title="Purchases"
+        subtitle="Record supplier purchases and review purchase history."
+        secondaryActions={
+          <StatusBadge variant="info">{role.toUpperCase()}</StatusBadge>
+        }
+      />
 
+      <Tabs<PurchaseTab>
+        ariaLabel="Purchase sections"
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { key: "entry", label: "New Purchase" },
+          {
+            key: "history",
+            label: "Purchase History",
+            count: history.length > 0 ? history.length : undefined,
+          },
+        ]}
+      />
+
+      {activeTab === "history" ? (
+        <div>
+          <div className="purchase-card" style={{ marginBottom: "16px" }}>
+            <div
+              style={{
+                display: "flex",
+                gap: "10px",
+                flexWrap: "wrap",
+                alignItems: "end",
+              }}
+            >
+              <label style={{ flex: "1 1 200px", display: "grid", gap: "6px", fontSize: "13px" }}>
+                Search
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Purchase no., supplier, branch..."
+                  className="module-input"
+                />
+              </label>
+
+              <label style={{ display: "grid", gap: "6px", fontSize: "13px" }}>
+                From
+                <input
+                  type="date"
+                  value={historyFrom}
+                  onChange={(e) => setHistoryFrom(e.target.value)}
+                  className="module-input"
+                />
+              </label>
+
+              <label style={{ display: "grid", gap: "6px", fontSize: "13px" }}>
+                To
+                <input
+                  type="date"
+                  value={historyTo}
+                  onChange={(e) => setHistoryTo(e.target.value)}
+                  className="module-input"
+                />
+              </label>
+
+              {role === "owner" && branches.length > 0 && (
+                <label style={{ display: "grid", gap: "6px", fontSize: "13px" }}>
+                  Branch
+                  <select
+                    value={historyBranchId}
+                    onChange={(e) => setHistoryBranchId(e.target.value)}
+                    className="module-select"
+                  >
+                    <option value="">All Branches</option>
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.branch_name} ({b.branch_code})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <button
+                type="button"
+                className="module-secondary"
+                disabled={historyLoading}
+                onClick={() => void loadPurchaseHistory()}
+              >
+                {historyLoading ? "Loading..." : "Refresh"}
+              </button>
+
+              <button
+                type="button"
+                className="module-primary"
+                disabled={historyLoading || filteredHistory.length === 0}
+                onClick={exportPurchaseHistoryExcel}
+              >
+                Export Excel
+              </button>
+            </div>
+          </div>
+
+          {historyError && <div className="purchase-error">{historyError}</div>}
+
+          {historyLoading ? (
+            <div className="purchase-card">
+              <TableSkeleton rows={5} />
+            </div>
+          ) : filteredHistory.length === 0 ? (
+            <EmptyState
+              icon="📦"
+              message="No purchases found for the selected filters."
+              action={
+                historyFrom || historyTo || historySearch || historyBranchId ? (
+                  <button
+                    type="button"
+                    className="module-secondary"
+                    onClick={() => {
+                      setHistoryFrom("");
+                      setHistoryTo("");
+                      setHistorySearch("");
+                      setHistoryBranchId("");
+                    }}
+                  >
+                    Clear Filters
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="module-primary"
+                    onClick={() => setActiveTab("entry")}
+                  >
+                    + New Purchase
+                  </button>
+                )
+              }
+            />
+          ) : (
+            <div className="purchase-card" style={{ padding: 0, overflow: "hidden" }}>
+              <div style={{ overflowX: "auto" }}>
+                <table className="mobile-stack-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+                  <thead>
+                    <tr style={{ background: "var(--bg-muted)", textAlign: "left" }}>
+                      <th style={{ padding: "12px" }}>Date</th>
+                      <th style={{ padding: "12px" }}>Purchase No.</th>
+                      <th style={{ padding: "12px" }}>Branch</th>
+                      <th style={{ padding: "12px" }}>Supplier</th>
+                      <th style={{ padding: "12px" }}>Items</th>
+                      <th style={{ padding: "12px" }}>Total</th>
+                      <th style={{ padding: "12px" }}>Created By</th>
+                      <th style={{ padding: "12px" }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredHistory.map((p) => (
+                      <tr key={p.id} style={{ borderTop: "1px solid var(--border-color)" }}>
+                        <td data-label="Date" style={{ padding: "12px", whiteSpace: "nowrap" }}>
+                          {formatBusinessDate(p.purchase_date)}
+                        </td>
+                        <td data-label="Purchase No." style={{ padding: "12px", fontWeight: 700, whiteSpace: "nowrap" }}>
+                          {p.purchase_number}
+                        </td>
+                        <td data-label="Branch" style={{ padding: "12px" }}>
+                          {p.branch ? `${p.branch.branch_name} (${p.branch.branch_code})` : "—"}
+                        </td>
+                        <td data-label="Supplier" style={{ padding: "12px" }}>
+                          {p.supplier_name}
+                        </td>
+                        <td data-label="Items" style={{ padding: "12px" }}>
+                          {p.items_count} {p.items_count === 1 ? "item" : "items"}
+                        </td>
+                        <td data-label="Total" style={{ padding: "12px", fontWeight: 700 }}>
+                          {money(p.total_amount)}
+                        </td>
+                        <td data-label="Created By" style={{ padding: "12px" }}>
+                          {p.created_by_name}
+                        </td>
+                        <td data-label="Action" style={{ padding: "12px" }}>
+                          <button
+                            type="button"
+                            className="module-secondary"
+                            onClick={() => setSelectedPurchase(p)}
+                          >
+                            View details
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {selectedPurchase && (
+            <div className="settings-reset-backdrop" role="presentation" onClick={() => setSelectedPurchase(null)}>
+              <section
+                className="settings-reset-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`Purchase ${selectedPurchase.purchase_number}`}
+                style={{ maxWidth: "680px", width: "94vw", maxHeight: "86vh", overflowY: "auto" }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", marginBottom: "12px" }}>
+                  <div>
+                    <h2 style={{ margin: 0 }}>{selectedPurchase.purchase_number}</h2>
+                    <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--text-secondary)" }}>
+                      {formatBusinessDate(selectedPurchase.purchase_date)} · Created {formatBusinessDateTime(selectedPurchase.created_at)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="module-secondary"
+                    onClick={() => setSelectedPurchase(null)}
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <div className="settings-account-summary" style={{ marginBottom: "14px" }}>
+                  <span>
+                    <small>Branch</small>
+                    <strong>
+                      {selectedPurchase.branch
+                        ? `${selectedPurchase.branch.branch_name} (${selectedPurchase.branch.branch_code})`
+                        : "—"}
+                    </strong>
+                  </span>
+                  <span>
+                    <small>Supplier</small>
+                    <strong>{selectedPurchase.supplier_name}</strong>
+                  </span>
+                  <span>
+                    <small>Created By</small>
+                    <strong>{selectedPurchase.created_by_name}</strong>
+                  </span>
+                  <span>
+                    <small>Total</small>
+                    <strong>{money(selectedPurchase.total_amount)}</strong>
+                  </span>
+                </div>
+
+                {selectedPurchase.notes && (
+                  <p style={{ margin: "0 0 14px", fontSize: "13px", color: "var(--text-secondary)" }}>
+                    <strong>Notes:</strong> {selectedPurchase.notes}
+                  </p>
+                )}
+
+                <table className="mobile-stack-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+                  <thead>
+                    <tr style={{ background: "var(--bg-muted)", textAlign: "left" }}>
+                      <th style={{ padding: "10px" }}>Product</th>
+                      <th style={{ padding: "10px" }}>Qty</th>
+                      <th style={{ padding: "10px" }}>Unit Cost</th>
+                      <th style={{ padding: "10px" }}>Line Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedPurchase.items.map((item) => (
+                      <tr key={item.id} style={{ borderTop: "1px solid var(--border-color)" }}>
+                        <td data-label="Product" style={{ padding: "10px" }}>
+                          <strong>{item.product_name}</strong>
+                          {item.product_code && (
+                            <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
+                              {item.product_code}
+                            </div>
+                          )}
+                        </td>
+                        <td data-label="Qty" style={{ padding: "10px" }}>{item.quantity}</td>
+                        <td data-label="Unit Cost" style={{ padding: "10px" }}>{money(item.purchase_price)}</td>
+                        <td data-label="Line Total" style={{ padding: "10px", fontWeight: 700 }}>{money(item.line_total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            </div>
+          )}
+        </div>
+      ) : (
+      <>
       <div className="purchase-guide">
         <strong>How to record a purchase</strong>
         <ol>
@@ -669,6 +1083,8 @@ function handleBarcodeScan(value: string) {
           {saving ? "Saving Purchase..." : "Save Purchase & Update Stock"}
         </button>
       </div>
+      </>
+      )}
     </div>
   );
 }

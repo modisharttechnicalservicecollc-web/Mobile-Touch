@@ -91,6 +91,13 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
     }
 
     const todayBounds = getBusinessDayBounds();
+    if (String(req.query.tab || "").toLowerCase() === "profit" && profile.role !== "owner") {
+      return sendError(res, {
+        status: 403,
+        message: "Only the owner can access profit reports.",
+      });
+    }
+
     const fromDate = DATE_RE.test(String(req.query.from || ""))
       ? String(req.query.from)
       : todayBounds.date;
@@ -136,12 +143,14 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
         if (branchFilter) q = q.eq("branch_id", branchFilter);
         return q;
       })(),
-      supabaseAdmin
-        .from("purchases")
-        .select("branch_id, purchase_date, created_at, purchase_items(product_id, purchase_price)")
-        .order("purchase_date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(1000),
+      profile.role === "owner"
+        ? supabaseAdmin
+            .from("purchases")
+            .select("branch_id, purchase_date, created_at, purchase_items(product_id, purchase_price)")
+            .order("purchase_date", { ascending: false })
+            .order("created_at", { ascending: false })
+            .limit(1000)
+        : Promise.resolve({ data: [], error: null }),
       supabaseAdmin
         .from("branches")
         .select("id, branch_code, branch_name")
@@ -178,13 +187,32 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
       timeZone: getBusinessTimeZone(),
     });
 
+    const isOwner = profile.role === "owner";
+    const safeReport = isOwner
+      ? report
+      : {
+          summary: {
+            totalSales: report.summary.totalSales,
+            totalBills: report.summary.totalBills,
+            totalExpenses: report.summary.totalExpenses,
+          },
+          dailySeries: report.dailySeries.map(({ date, label, sales, bills }) => ({
+            date,
+            label,
+            sales,
+            bills,
+          })),
+          expensesByCategory: report.expensesByCategory,
+          topProducts: report.topProducts,
+        };
+
     return sendSuccess(res, {
       message: "Business report loaded.",
       data: {
         from: fromDate,
         to: toDate,
-        ...report,
-        branches: profile.role === "owner" ? branchesRes.data || [] : [],
+        ...safeReport,
+        branches: isOwner ? branchesRes.data || [] : [],
       },
     });
   } catch (error) {
@@ -195,6 +223,10 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
       error,
     });
   }
+});
+
+router.get("/profit", authenticate({ roles: ["owner"] }), async (req, res) => {
+  return sendSuccess(res, { message: "Profit report access granted.", data: { allowed: true } });
 });
 
 module.exports = router;

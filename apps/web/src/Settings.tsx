@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { Settings as SettingsIcon } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import { apiFetch } from "./lib/api";
+import { formatBusinessLongDate } from "./lib/dateTime";
 import { printInvoice } from "./components/billing/invoicePrint";
 import {
   PageHeader,
@@ -249,11 +251,7 @@ export default function Settings({
       customerMobile: "9876543210",
       address: "Sample Street, City",
       cashierName: profile?.full_name || "Cashier",
-      billDate: new Date().toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "long",
-        year: "numeric",
-      }),
+      billDate: formatBusinessLongDate(new Date()),
       paymentMethod: "upi",
       cart: [
         {
@@ -342,7 +340,7 @@ export default function Settings({
   return (
     <div className="module-page settings-page">
       <PageHeader
-        icon="⚙️"
+        icon={<SettingsIcon size={20} strokeWidth={2} />}
         title="Settings"
         subtitle="Manage your account, branch details, invoice branding and system data."
         secondaryActions={

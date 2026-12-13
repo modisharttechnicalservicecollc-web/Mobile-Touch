@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Smartphone } from "lucide-react";
 import { apiFetch } from "./lib/api";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import {
@@ -37,6 +38,7 @@ type Product = {
   selling_price: number;
   is_active: boolean;
   stock: number;
+  has_branch_stock?: boolean;
   low_stock_level: number;
 };
 
@@ -101,7 +103,7 @@ export default function Products() {
     setRole(result.role || "");
   }, []);
 
-  async function loadAllCategories() {
+  const loadAllCategories = useCallback(async () => {
     try {
       const result = await apiFetch<{ categories: Category[] }>("/api/products/categories");
       setCategories(result.categories || []);
@@ -110,7 +112,7 @@ export default function Products() {
         err instanceof Error ? err.message : "Unable to load categories."
       );
     }
-  }
+  }, []);
 
   async function addCategory(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -188,6 +190,16 @@ export default function Products() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadProducts]);
+
+  useEffect(() => {
+    if (activeTab !== "categories") return;
+    const timer = window.setTimeout(() => {
+      void loadAllCategories().catch((err) =>
+        setError(err instanceof Error ? err.message : "Unable to load categories.")
+      );
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, loadAllCategories]);
 
   function updateField(field: keyof typeof emptyForm, value: string) {
     setForm((previous) => ({
@@ -415,7 +427,7 @@ export default function Products() {
   return (
     <div className="products-page">
       <PageHeader
-        icon="📱"
+        icon={<Smartphone size={20} strokeWidth={2} />}
         title="Products & Inventory"
         subtitle="Manage your product catalogue and branch stock."
         secondaryActions={
@@ -929,7 +941,11 @@ export default function Products() {
 
                       <td data-label="Stock">
                         <strong>{product.stock}</strong>
-                        {product.stock <= 0 ? (
+                        {product.has_branch_stock === false ? (
+                          <small className="product-low-stock" style={{ color: "var(--text-secondary)" }}>
+                            Not stocked
+                          </small>
+                        ) : product.stock <= 0 ? (
                           <small className="product-low-stock" style={{ color: "#b91c1c" }}>
                             Out of stock
                           </small>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { IndianRupee, Receipt, TrendingUp, Wallet } from "lucide-react";
 import { apiFetch } from "./lib/api";
 import { TableSkeleton } from "./components/ui/Skeleton";
 import {
@@ -311,7 +312,7 @@ export default function Dashboard({
         numericValue: data.todaySales,
         format: money,
         pct: data.yesterdayComparison.salesPct,
-        icon: "₹",
+        icon: <IndianRupee size={18} strokeWidth={2} />,
         color: "green",
         sparkColor: "#16a34a",
         sparkline: data.kpiSparklines.sales || [],
@@ -322,7 +323,7 @@ export default function Dashboard({
         numericValue: data.todayBills,
         format: formatInt,
         pct: data.yesterdayComparison.billsPct,
-        icon: "▣",
+        icon: <Receipt size={18} strokeWidth={2} />,
         color: "blue",
         sparkColor: "#2563eb",
         sparkline: data.kpiSparklines.bills || [],
@@ -333,7 +334,7 @@ export default function Dashboard({
         numericValue: data.todayCashCollected,
         format: money,
         pct: data.yesterdayComparison.cashPct,
-        icon: "₹",
+        icon: <Wallet size={18} strokeWidth={2} />,
         color: "orange",
         sparkColor: "#d97706",
         sparkline: data.kpiSparklines.cash || [],
@@ -347,7 +348,7 @@ export default function Dashboard({
         numericValue: data.todayGrossProfit,
         format: money,
         pct: data.yesterdayComparison.profitPct,
-        icon: "↗",
+        icon: <TrendingUp size={18} strokeWidth={2} />,
         color: "purple",
         sparkColor: "#7c3aed",
         sparkline: data.kpiSparklines.profit || [],

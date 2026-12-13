@@ -15,6 +15,8 @@ export type InventoryItem = {
   quantity: number;
   low_stock_level: number;
   stock_status: string;
+  stock_status_key?: "in_stock" | "low_stock" | "out_of_stock" | "never_stocked";
+  has_branch_stock?: boolean;
   updated_at: string | null;
 };
 

@@ -161,7 +161,7 @@ test("WhatsApp share: creates hashed token + audit log, serves public bill, and 
     gst_rate: 0,
     gst_amount: 0,
     grand_total: 1000,
-    status: "cancelled",
+    status: "completed",
     cancellation_reason: "Customer changed mind",
   };
 
@@ -185,7 +185,12 @@ test("WhatsApp share: creates hashed token + audit log, serves public bill, and 
   assert.notEqual(tokens[0].token_hash, rawToken);
   assert.ok(ctx.inserted.some((i) => i.table === "audit_logs" && i.payload.action === "invoice_share_created"));
 
-  // 2. Public view works without auth, masks mobile to last 4 digits, includes cancellation status, no cost/staff fields
+  // 2. If the bill is later cancelled, public view shows cancelled status AND creating new share links returns 400
+  sale.status = "cancelled";
+  const cancelledShareRes = await request(ctx.app, "POST", `/api/sales/${SALE_ID}/share`);
+  assert.equal(cancelledShareRes.status, 400);
+
+  // Public view works without auth, masks mobile to last 4 digits, includes cancellation status, no cost/staff fields
   const pubRes = await request(ctx.app, "GET", `/api/public/bill/${rawToken}`, { auth: false });
   assert.equal(pubRes.status, 200);
   assert.equal(pubRes.json.data.sale.invoice_number, "MT-0042");

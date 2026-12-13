@@ -15,6 +15,14 @@ const {
   formatStockStatusLabel,
 } = require("../utils/stockStatus");
 
+test("stockStatus classifies never-stocked, out-of-stock, low-stock, and in-stock", () => {
+  assert.equal(classifyStockStatus(0, 5, false), "never_stocked");
+  assert.equal(formatStockStatusLabel("never_stocked"), "Not stocked");
+  assert.equal(classifyStockStatus(0, 5, true), "out_of_stock");
+  assert.equal(classifyStockStatus(3, 5, true), "low_stock");
+  assert.equal(classifyStockStatus(6, 5, true), "in_stock");
+});
+
 test("computeBusinessReport computes sales, bills, gross profit, and expenses by category", () => {
   const costs = new Map([["b1:p1", 600]]);
   const salesRows = [
@@ -200,4 +208,110 @@ test("shared stockStatus helper classifies out_of_stock, low_stock, and in_stock
   assert.equal(classifyStockStatus(5, 5), "low_stock");
   assert.equal(classifyStockStatus(6, 5), "in_stock");
   assert.equal(formatStockStatusLabel("low_stock"), "Low stock");
+});
+
+test("reports endpoints strip profit for admin and return 403 for profit tab/endpoint", async () => {
+  const express = require("express");
+  const http = require("http");
+  const supabaseAdmin = require("../supabase");
+
+  const origAuth = supabaseAdmin.auth.getUser;
+  const origFrom = supabaseAdmin.from;
+
+  let currentRole = "admin";
+  supabaseAdmin.auth.getUser = async () => ({
+    data: { user: { id: "user-1", email: "test@example.com" } },
+    error: null,
+  });
+  supabaseAdmin.from = (table) => {
+    if (table === "profiles") {
+      return {
+        select() { return this; },
+        eq() { return this; },
+        single: async () => ({
+          data: { id: "user-1", role: currentRole, branch_id: "b1", is_active: true },
+          error: null,
+        }),
+        maybeSingle: async () => ({
+          data: { id: "user-1", role: currentRole, branch_id: "b1", is_active: true },
+          error: null,
+        }),
+      };
+    }
+    const chain = {
+      select() { return this; },
+      eq() { return this; },
+      gte() { return this; },
+      lt() { return this; },
+      lte() { return this; },
+      order() { return this; },
+      limit() { return this; },
+      then(resolve) {
+        if (table === "sales") {
+          return resolve({
+            data: [{
+              id: "s1",
+              branch_id: "b1",
+              subtotal: 1000,
+              discount_amount: 0,
+              grand_total: 1000,
+              status: "completed",
+              invoice_date: "2026-12-13T08:00:00.000Z",
+              sale_items: [{ product_id: "p1", quantity: 1, selling_price: 1000, line_total: 1000, products: { product_name: "Item", product_code: "I1" } }],
+            }],
+            error: null,
+          });
+        }
+        if (table === "purchases") {
+          return resolve({
+            data: [{ branch_id: "b1", purchase_items: [{ product_id: "p1", purchase_price: 600 }] }],
+            error: null,
+          });
+        }
+        return resolve({ data: [], error: null });
+      },
+    };
+    return chain;
+  };
+
+  delete require.cache[require.resolve("../routes/reports")];
+  const reportsRouter = require("../routes/reports");
+  const app = express();
+  app.use("/api/reports", reportsRouter);
+
+  const server = http.createServer(app);
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address();
+
+  try {
+    const adminOverview = await fetch(`http://127.0.0.1:${port}/api/reports/overview`, {
+      headers: { Authorization: "Bearer tok" },
+    }).then((r) => r.json().then((j) => ({ status: r.status, j })));
+    assert.equal(adminOverview.status, 200);
+    assert.equal(adminOverview.j.data.summary.grossProfit, undefined);
+    assert.equal(adminOverview.j.data.summary.excludedProfitItemCount, undefined);
+    assert.equal(adminOverview.j.data.dailySeries[0].profit, undefined);
+
+    const adminProfitTab = await fetch(`http://127.0.0.1:${port}/api/reports/overview?tab=profit`, {
+      headers: { Authorization: "Bearer tok" },
+    });
+    assert.equal(adminProfitTab.status, 403);
+
+    const adminProfitRoute = await fetch(`http://127.0.0.1:${port}/api/reports/profit`, {
+      headers: { Authorization: "Bearer tok" },
+    });
+    assert.equal(adminProfitRoute.status, 403);
+
+    currentRole = "owner";
+    const ownerOverview = await fetch(`http://127.0.0.1:${port}/api/reports/overview`, {
+      headers: { Authorization: "Bearer tok" },
+    }).then((r) => r.json().then((j) => ({ status: r.status, j })));
+    assert.equal(ownerOverview.status, 200);
+    assert.equal(ownerOverview.j.data.summary.grossProfit, 400);
+    assert.equal(ownerOverview.j.data.dailySeries[0].profit, 400);
+  } finally {
+    await new Promise((r) => server.close(r));
+    supabaseAdmin.auth.getUser = origAuth;
+    supabaseAdmin.from = origFrom;
+  }
 });

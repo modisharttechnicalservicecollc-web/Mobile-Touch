@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { BarChart3, IndianRupee, Receipt, TrendingUp, Wallet } from "lucide-react";
 import { apiFetch } from "./lib/api";
 import { downloadXlsxWorkbook, type XlsxSheet } from "./accountingExport";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
@@ -9,6 +10,7 @@ import {
   Tabs,
 } from "./components/ui/DesignSystem";
 import { useRememberedTab } from "./components/ui/useRememberedTab";
+import "./Modules.css";
 
 type Preset = "today" | "7d" | "30d" | "month" | "custom";
 type ReportTab = "sales" | "profit" | "expenses" | "products";
@@ -19,8 +21,8 @@ type ReportResponse = {
   summary: {
     totalSales: number;
     totalBills: number;
-    grossProfit: number;
-    excludedProfitItemCount: number;
+    grossProfit?: number;
+    excludedProfitItemCount?: number;
     totalExpenses: number;
   };
   dailySeries: Array<{
@@ -28,7 +30,7 @@ type ReportResponse = {
     label: string;
     sales: number;
     bills: number;
-    profit: number;
+    profit?: number;
   }>;
   expensesByCategory: Array<{
     category_name: string;
@@ -62,11 +64,13 @@ function localIsoDate(offsetDays = 0) {
 }
 
 export default function Reports({ role = "admin" }: { role?: string }) {
+  const isOwner = role === "owner";
   const [activeTab, setActiveTab] = useRememberedTab<ReportTab>(
     "mt_tab_reports",
     "sales",
     ["sales", "profit", "expenses", "products"]
   );
+  const effectiveTab: ReportTab = !isOwner && activeTab === "profit" ? "sales" : activeTab;
   const [preset, setPreset] = useState<Preset>("7d");
   const [fromDate, setFromDate] = useState(() => localIsoDate(-6));
   const [toDate, setToDate] = useState(() => localIsoDate(0));
@@ -119,22 +123,32 @@ export default function Reports({ role = "admin" }: { role?: string }) {
 
   function exportExcel() {
     if (!data) return;
+    const summaryRows: Array<Array<string | number>> = [
+      ["Mobile Touch Business Report", `${data.from} to ${data.to}`],
+      ["Total Sales", data.summary.totalSales],
+      ["Total Bills", data.summary.totalBills],
+    ];
+    if (isOwner) {
+      summaryRows.push(["Gross Profit", data.summary.grossProfit ?? 0]);
+    }
+    summaryRows.push(["Total Expenses", data.summary.totalExpenses]);
+
     const sheets: XlsxSheet[] = [
       {
         name: "Summary",
-        rows: [
-          ["Mobile Touch Business Report", `${data.from} to ${data.to}`],
-          ["Total Sales", data.summary.totalSales],
-          ["Total Bills", data.summary.totalBills],
-          ["Gross Profit", data.summary.grossProfit],
-          ["Total Expenses", data.summary.totalExpenses],
-        ],
+        rows: summaryRows,
       },
       {
         name: "Daily Breakdown",
         rows: [
-          ["Date", "Bills", "Sales", "Gross Profit"],
-          ...data.dailySeries.map((d) => [d.date, d.bills, d.sales, d.profit]),
+          isOwner
+            ? ["Date", "Bills", "Sales", "Gross Profit"]
+            : ["Date", "Bills", "Sales"],
+          ...data.dailySeries.map((d) =>
+            isOwner
+              ? [d.date, d.bills, d.sales, d.profit ?? 0]
+              : [d.date, d.bills, d.sales]
+          ),
         ],
       },
       {
@@ -150,7 +164,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
 
   const maxDailySales = Math.max(
     1,
-    ...(data?.dailySeries || []).flatMap((d) => [d.sales, Math.max(0, d.profit)])
+    ...(data?.dailySeries || []).flatMap((d) => [d.sales, Math.max(0, d.profit || 0)])
   );
   const maxBills = Math.max(1, ...(data?.dailySeries || []).map((d) => d.bills));
   const maxExpense = Math.max(1, ...(data?.expensesByCategory || []).map((c) => c.amount));
@@ -158,7 +172,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
   return (
     <div className="module-page">
       <PageHeader
-        icon="📈"
+        icon={<BarChart3 size={20} strokeWidth={2} />}
         title="Business Reports"
         subtitle="Sales, bills, gross profit, expenses and top products"
         secondaryActions={
@@ -208,10 +222,11 @@ export default function Reports({ role = "admin" }: { role?: string }) {
             ))}
           </div>
 
-          <label>
+          <label style={{ display: "grid", gap: "6px", fontSize: "13px" }}>
             From
             <input
               type="date"
+              className="module-input"
               value={fromDate}
               onChange={(e) => {
                 setPreset("custom");
@@ -220,10 +235,11 @@ export default function Reports({ role = "admin" }: { role?: string }) {
             />
           </label>
 
-          <label>
+          <label style={{ display: "grid", gap: "6px", fontSize: "13px" }}>
             To
             <input
               type="date"
+              className="module-input"
               value={toDate}
               onChange={(e) => {
                 setPreset("custom");
@@ -233,9 +249,13 @@ export default function Reports({ role = "admin" }: { role?: string }) {
           </label>
 
           {role === "owner" && (data?.branches || []).length > 0 && (
-            <label>
+            <label style={{ display: "grid", gap: "6px", fontSize: "13px" }}>
               Branch
-              <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              <select
+                className="module-select"
+                value={branchId}
+                onChange={(e) => setBranchId(e.target.value)}
+              >
                 <option value="">All Branches</option>
                 {data?.branches.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -261,30 +281,32 @@ export default function Reports({ role = "admin" }: { role?: string }) {
         <>
           <div className="stats-grid">
             <StatCard
-              icon="💰"
+              icon={<IndianRupee size={18} strokeWidth={2} />}
               tone="green"
               label="Total Sales"
               value={money(data.summary.totalSales)}
             />
             <StatCard
-              icon="🧾"
+              icon={<Receipt size={18} strokeWidth={2} />}
               tone="blue"
               label="Total Bills"
               value={data.summary.totalBills.toLocaleString("en-IN")}
             />
+            {isOwner && (
+              <StatCard
+                icon={<TrendingUp size={18} strokeWidth={2} />}
+                tone="purple"
+                label="Gross Profit"
+                value={money(data.summary.grossProfit ?? 0)}
+                note={
+                  (data.summary.excludedProfitItemCount || 0) > 0
+                    ? `Excludes ${data.summary.excludedProfitItemCount} ${data.summary.excludedProfitItemCount === 1 ? "item" : "items"} without cost`
+                    : undefined
+                }
+              />
+            )}
             <StatCard
-              icon="📈"
-              tone="purple"
-              label="Gross Profit"
-              value={money(data.summary.grossProfit)}
-              note={
-                data.summary.excludedProfitItemCount > 0
-                  ? `Excludes ${data.summary.excludedProfitItemCount} ${data.summary.excludedProfitItemCount === 1 ? "item" : "items"} without cost`
-                  : undefined
-              }
-            />
-            <StatCard
-              icon="💸"
+              icon={<Wallet size={18} strokeWidth={2} />}
               tone="orange"
               label="Total Expenses"
               value={money(data.summary.totalExpenses)}
@@ -293,17 +315,24 @@ export default function Reports({ role = "admin" }: { role?: string }) {
 
           <Tabs<ReportTab>
             ariaLabel="Report sections"
-            activeKey={activeTab}
+            activeKey={effectiveTab}
             onChange={setActiveTab}
             items={[
               { key: "sales", label: "Sales" },
-              { key: "profit", label: "Profit" },
-              { key: "expenses", label: "Expenses", count: data.expensesByCategory.length },
+              ...(isOwner ? [{ key: "profit" as const, label: "Profit" }] : []),
+              {
+                key: "expenses",
+                label: "Expenses",
+                count: data.expensesByCategory.reduce(
+                  (sum, cat) => sum + Number(cat.count || 0),
+                  0
+                ),
+              },
               { key: "products", label: "Products", count: (data.topProducts || []).length },
             ]}
           />
 
-          {activeTab === "sales" && (
+          {effectiveTab === "sales" && (
             <div className="dashboard-two-col">
               <section className="card">
                 <div className="card-header">
@@ -367,7 +396,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
             </div>
           )}
 
-          {activeTab === "profit" && (
+          {isOwner && effectiveTab === "profit" && (
             <div className="dashboard-two-col">
               <section className="card">
                 <div className="card-header">
@@ -386,9 +415,9 @@ export default function Reports({ role = "admin" }: { role?: string }) {
                   <div className="chart-bars svp-bars">
                     {data.dailySeries.slice(-14).map((d) => {
                       const salesH = Math.max(4, Math.round((d.sales / maxDailySales) * 100));
-                      const profitH = Math.max(4, Math.round((Math.max(0, d.profit) / maxDailySales) * 100));
+                      const profitH = Math.max(4, Math.round((Math.max(0, d.profit || 0) / maxDailySales) * 100));
                       return (
-                        <div key={d.date} className="chart-bar-col" title={`${d.date}: Sales ${money(d.sales)} · Profit ${money(d.profit)}`}>
+                        <div key={d.date} className="chart-bar-col" title={`${d.date}: Sales ${money(d.sales)} · Profit ${money(d.profit || 0)}`}>
                           <div className="svp-pair">
                             <div className="svp-bar-sales" style={{ height: `${salesH}%` }} />
                             <div className="svp-bar-profit" style={{ height: `${profitH}%` }} />
@@ -425,7 +454,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
                           <tr key={d.date} style={{ borderTop: "1px solid var(--border-color)" }}>
                             <td data-label="Date" style={{ padding: "10px" }}>{d.date}</td>
                             <td data-label="Sales" style={{ padding: "10px" }}>{money(d.sales)}</td>
-                            <td data-label="Gross Profit" style={{ padding: "10px", fontWeight: 700 }}>{money(d.profit)}</td>
+                            <td data-label="Gross Profit" style={{ padding: "10px", fontWeight: 700 }}>{money(d.profit || 0)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -436,7 +465,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
             </div>
           )}
 
-          {activeTab === "expenses" && (
+          {effectiveTab === "expenses" && (
             <section className="card">
               <div className="card-header">
                 <div>
@@ -467,7 +496,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
             </section>
           )}
 
-          {activeTab === "products" && (
+          {effectiveTab === "products" && (
             <section className="card">
               <div className="card-header">
                 <div>

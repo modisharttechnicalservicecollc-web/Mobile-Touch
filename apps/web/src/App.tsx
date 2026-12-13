@@ -1,4 +1,23 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  BarChart3,
+  Boxes,
+  Calculator,
+  FileBarChart2,
+  LayoutDashboard,
+  Menu,
+  PackagePlus,
+  Receipt,
+  ScrollText,
+  Settings as SettingsIcon,
+  ShoppingCart,
+  Smartphone,
+  Truck,
+  UserCog,
+  Users,
+  Vault,
+  Wallet,
+} from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
 import "./App.css";
 import Auth from "./Auth";
@@ -16,6 +35,7 @@ import { FeedbackProvider } from "./components/ui/FeedbackProvider";
 import { WakeUpScreen } from "./components/WakeUpScreen";
 import { PwaUpdateBanner } from "./components/PwaUpdateBanner";
 import { clearAllBillingDrafts } from "./components/billing/billingDraft";
+import { reprintSavedInvoice } from "./components/billing/reprintInvoice";
 
 const Billing = lazy(() => import("./Billing"));
 const Purchases = lazy(() => import("./Purchases"));
@@ -64,7 +84,7 @@ type MenuSection = {
   items: Array<{
     name: string;
     label: string;
-    icon: string;
+    icon: ReactNode;
     roles: Array<"owner" | "admin" | "staff">;
   }>;
 };
@@ -73,41 +93,41 @@ const MENU_SECTIONS: MenuSection[] = [
   {
     section: "Main",
     items: [
-      { name: "Dashboard", label: "Dashboard", icon: "⌂", roles: ["owner", "admin"] },
-      { name: "Billing", label: "Billing", icon: "▣", roles: ["owner", "admin", "staff"] },
+      { name: "Dashboard", label: "Dashboard", icon: <LayoutDashboard size={18} strokeWidth={1.9} />, roles: ["owner", "admin"] },
+      { name: "Billing", label: "Billing", icon: <Receipt size={18} strokeWidth={1.9} />, roles: ["owner", "admin", "staff"] },
     ],
   },
   {
     section: "Inventory",
     items: [
-      { name: "Products", label: "Products", icon: "▤", roles: ["owner", "admin"] },
-      { name: "Inventory & Stock", label: "Stock", icon: "▦", roles: ["owner", "admin"] },
-      { name: "Purchases", label: "Purchases", icon: "↓", roles: ["owner", "admin"] },
-      { name: "Suppliers", label: "Suppliers", icon: "♧", roles: ["owner", "admin"] },
+      { name: "Products", label: "Products", icon: <Smartphone size={18} strokeWidth={1.9} />, roles: ["owner", "admin"] },
+      { name: "Inventory & Stock", label: "Stock", icon: <Boxes size={18} strokeWidth={1.9} />, roles: ["owner", "admin"] },
+      { name: "Purchases", label: "Purchases", icon: <PackagePlus size={18} strokeWidth={1.9} />, roles: ["owner", "admin"] },
+      { name: "Suppliers", label: "Suppliers", icon: <Truck size={18} strokeWidth={1.9} />, roles: ["owner", "admin"] },
     ],
   },
   {
     section: "Sales",
     items: [
-      { name: "Sales Reports", label: "Sales Reports", icon: "▥", roles: ["owner", "admin"] },
-      { name: "Customers", label: "Customers", icon: "♙", roles: ["owner", "admin"] },
-      { name: "Cash Closing", label: "Cash Closing", icon: "⊠", roles: ["owner", "admin"] },
+      { name: "Sales Reports", label: "Sales Reports", icon: <FileBarChart2 size={18} strokeWidth={1.9} />, roles: ["owner", "admin"] },
+      { name: "Customers", label: "Customers", icon: <Users size={18} strokeWidth={1.9} />, roles: ["owner", "admin"] },
+      { name: "Cash Closing", label: "Cash Closing", icon: <Vault size={18} strokeWidth={1.9} />, roles: ["owner", "admin"] },
     ],
   },
   {
     section: "Finance",
     items: [
-      { name: "Expenses", label: "Expenses", icon: "₹", roles: ["owner", "admin"] },
-      { name: "Reports", label: "Reports", icon: "◫", roles: ["owner", "admin"] },
-      { name: "Accounting", label: "Accounting", icon: "∑", roles: ["owner"] },
+      { name: "Expenses", label: "Expenses", icon: <Wallet size={18} strokeWidth={1.9} />, roles: ["owner", "admin"] },
+      { name: "Reports", label: "Reports", icon: <BarChart3 size={18} strokeWidth={1.9} />, roles: ["owner", "admin"] },
+      { name: "Accounting", label: "Accounting", icon: <Calculator size={18} strokeWidth={1.9} />, roles: ["owner"] },
     ],
   },
   {
     section: "Admin",
     items: [
-      { name: "Staff & Users", label: "Staff", icon: "♟", roles: ["owner"] },
-      { name: "Audit Logs", label: "Audit Log", icon: "≡", roles: ["owner"] },
-      { name: "Settings", label: "Settings", icon: "⚙", roles: ["owner", "admin"] },
+      { name: "Staff & Users", label: "Staff", icon: <UserCog size={18} strokeWidth={1.9} />, roles: ["owner"] },
+      { name: "Audit Logs", label: "Audit Log", icon: <ScrollText size={18} strokeWidth={1.9} />, roles: ["owner"] },
+      { name: "Settings", label: "Settings", icon: <SettingsIcon size={18} strokeWidth={1.9} />, roles: ["owner", "admin"] },
     ],
   },
 ];
@@ -660,7 +680,15 @@ function AppShell() {
                                 key={inv.id}
                                 type="button"
                                 className="global-search-item"
-                                onClick={() => handleNavigate(profile.role === "staff" ? "Billing" : "Sales Reports")}
+                                onClick={() => {
+                                  if (profile.role === "staff") {
+                                    setSearchOpen(false);
+                                    setSearchQuery("");
+                                    void reprintSavedInvoice(inv.id);
+                                  } else {
+                                    handleNavigate("Sales Reports");
+                                  }
+                                }}
                               >
                                 <span>
                                   {inv.invoice_number}
@@ -876,7 +904,9 @@ function AppShell() {
                   }, 60);
                 }}
               >
-                <span className="mobile-bottom-nav-icon" aria-hidden="true">≡</span>
+                <span className="mobile-bottom-nav-icon" aria-hidden="true">
+                  <ScrollText size={18} strokeWidth={1.9} />
+                </span>
                 <span>Recent Bills</span>
               </button>
               <button
@@ -889,7 +919,9 @@ function AppShell() {
                   }, 60);
                 }}
               >
-                <span className="mobile-bottom-nav-icon" aria-hidden="true">⊠</span>
+                <span className="mobile-bottom-nav-icon" aria-hidden="true">
+                  <ShoppingCart size={18} strokeWidth={1.9} />
+                </span>
                 <span>Cart</span>
               </button>
             </>
@@ -900,7 +932,9 @@ function AppShell() {
                 className={`mobile-bottom-nav-item ${active === "Dashboard" && !sidebarOpen ? "active" : ""}`}
                 onClick={() => handleNavigate("Dashboard")}
               >
-                <span className="mobile-bottom-nav-icon" aria-hidden="true">⌂</span>
+                <span className="mobile-bottom-nav-icon" aria-hidden="true">
+                  <LayoutDashboard size={18} strokeWidth={1.9} />
+                </span>
                 <span>Dashboard</span>
               </button>
               <button
@@ -908,7 +942,9 @@ function AppShell() {
                 className={`mobile-bottom-nav-item ${active === "Sales Reports" && !sidebarOpen ? "active" : ""}`}
                 onClick={() => handleNavigate("Sales Reports")}
               >
-                <span className="mobile-bottom-nav-icon" aria-hidden="true">▥</span>
+                <span className="mobile-bottom-nav-icon" aria-hidden="true">
+                  <FileBarChart2 size={18} strokeWidth={1.9} />
+                </span>
                 <span>Sales</span>
               </button>
             </>
@@ -919,7 +955,9 @@ function AppShell() {
             className={`mobile-bottom-nav-item ${sidebarOpen ? "active" : ""}`}
             onClick={() => setSidebarOpen((open) => !open)}
           >
-            <span className="mobile-bottom-nav-icon" aria-hidden="true">☰</span>
+            <span className="mobile-bottom-nav-icon" aria-hidden="true">
+              <Menu size={18} strokeWidth={1.9} />
+            </span>
             <span>Menu</span>
           </button>
         </nav>

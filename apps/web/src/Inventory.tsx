@@ -1,7 +1,9 @@
 
 import { useCallback, useEffect, useState } from "react";
+import { AlertTriangle, Ban, Boxes, Hash, IndianRupee } from "lucide-react";
 import { apiFetch } from "./lib/api";
 import { getCached, setCached, invalidateCache } from "./lib/clientCache";
+import { formatBusinessDateTime } from "./lib/dateTime";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import {
   EmptyState,
@@ -11,6 +13,7 @@ import {
   Tabs,
 } from "./components/ui/DesignSystem";
 import { useRememberedTab } from "./components/ui/useRememberedTab";
+import "./Modules.css";
 import { downloadStockTemplate, parseStockUpload, type StockUploadRow } from "./stockExcel";
 import { BulkStockSection } from "./components/inventory/BulkStockSection";
 import { StockAdjustmentModal } from "./components/inventory/StockAdjustmentModal";
@@ -178,11 +181,7 @@ function Inventory() {
         const firstBranchId = availableBranches[0].id;
         setSelectedBranch(firstBranchId);
 
-        await Promise.all([
-          loadInventory(firstBranchId),
-          loadTransferBranches(),
-          loadTransfers(),
-        ]);
+        await loadInventory(firstBranchId);
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Unable to initialize inventory"
@@ -192,17 +191,18 @@ function Inventory() {
     }
 
     void initializeInventory();
-  }, [loadInventory, loadTransferBranches, loadTransfers]);
+  }, [loadInventory]);
 
   useEffect(() => {
-    if (selectedBranch) {
-      const timer = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
+      if (activeTab === "transfers") {
+        void Promise.all([loadTransferBranches(), loadTransfers()]);
+      } else if (activeTab === "history" && selectedBranch) {
         void loadAdjustmentHistory(selectedBranch);
-      }, 0);
-      return () => window.clearTimeout(timer);
-    }
-    return undefined;
-  }, [selectedBranch, loadAdjustmentHistory]);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, selectedBranch, loadTransferBranches, loadTransfers, loadAdjustmentHistory]);
 
   function handleBranchChange(branchId: string) {
     setSelectedBranch(branchId);
@@ -570,7 +570,11 @@ function Inventory() {
 
   const filteredItems = (data?.inventory || []).filter((item) => {
     const forceLowStock = activeTab === "low_stock" || lowStockOnly;
-    if (forceLowStock && item.stock_status === "In stock") {
+    if (
+      forceLowStock &&
+      item.stock_status !== "Low stock" &&
+      item.stock_status !== "Out of stock"
+    ) {
       return false;
     }
 
@@ -619,7 +623,7 @@ function Inventory() {
     }).format(amount);
 
   const dateTime = (value: string | null) =>
-    value ? new Date(value).toLocaleString("en-IN") : "-";
+    value ? formatBusinessDateTime(value) : "-";
 
   const statusStyle = (status: string) => {
     const normalized = status.toLowerCase();
@@ -638,7 +642,7 @@ function Inventory() {
   return (
     <div style={{ padding: "20px", width: "100%" }}>
       <PageHeader
-        icon="📦"
+        icon={<Boxes size={20} strokeWidth={2} />}
         title="Inventory & Stock"
         subtitle={
           data
@@ -648,18 +652,11 @@ function Inventory() {
         secondaryActions={
           <>
             <select
+              className="module-select"
               value={selectedBranch}
               onChange={(event) => handleBranchChange(event.target.value)}
               disabled={loading || branches.length === 0}
-              style={{
-                padding: "10px 12px",
-                border: "1px solid var(--border-color)",
-                borderRadius: "8px",
-                background: "var(--bg-surface)",
-                color: "var(--text-primary)",
-                minWidth: "180px",
-                cursor: loading ? "not-allowed" : "pointer",
-              }}
+              style={{ minWidth: "180px" }}
             >
               {branches.length === 0 && (
                 <option value="">No branches available</option>
@@ -673,19 +670,11 @@ function Inventory() {
 
             <button
               type="button"
+              className="module-secondary"
               onClick={() => {
                 if (selectedBranch) loadInventory(selectedBranch);
               }}
               disabled={loading || !selectedBranch}
-              style={{
-                padding: "10px 14px",
-                border: "1px solid var(--border-color)",
-                borderRadius: "8px",
-                background: "var(--bg-surface)",
-                color: "var(--text-primary)",
-                cursor: loading ? "not-allowed" : "pointer",
-                fontWeight: 600,
-              }}
             >
               {loading ? "Loading..." : "Refresh"}
             </button>
@@ -694,17 +683,9 @@ function Inventory() {
         primaryAction={
           <button
             type="button"
+            className="module-primary"
             onClick={openTransferForm}
             disabled={loading || !selectedBranch || transferSaving}
-            style={{
-              padding: "10px 16px",
-              border: "none",
-              borderRadius: "8px",
-              background: "var(--brand-primary)",
-              color: "#ffffff",
-              cursor: "pointer",
-              fontWeight: 600,
-            }}
           >
             Transfer Stock
           </button>
@@ -772,32 +753,32 @@ function Inventory() {
             }}
           >
             <StatCard
-              icon="📦"
+              icon={<Boxes size={18} strokeWidth={2} />}
               tone="blue"
               label="Total Products"
               value={data.summary.total_products}
             />
             <StatCard
-              icon="🔢"
+              icon={<Hash size={18} strokeWidth={2} />}
               tone="blue"
               label="Total Stock Units"
               value={data.summary.total_units}
             />
             <StatCard
-              icon="💰"
+              icon={<IndianRupee size={18} strokeWidth={2} />}
               tone="green"
               label="Stock Value"
               value={money(data.summary.total_stock_value ?? 0)}
               note="Based on latest purchase cost"
             />
             <StatCard
-              icon="⚠️"
+              icon={<AlertTriangle size={18} strokeWidth={2} />}
               tone="orange"
               label="Low Stock"
               value={data.summary.low_stock_products}
             />
             <StatCard
-              icon="🚫"
+              icon={<Ban size={18} strokeWidth={2} />}
               tone="purple"
               label="Out of Stock"
               value={data.summary.out_of_stock_products}
@@ -1064,7 +1045,9 @@ function Inventory() {
                                   ? "success"
                                   : item.stock_status === "Low stock"
                                     ? "warning"
-                                    : "danger"
+                                    : item.stock_status === "Out of stock"
+                                      ? "danger"
+                                      : "neutral"
                               }
                             >
                               {item.stock_status}

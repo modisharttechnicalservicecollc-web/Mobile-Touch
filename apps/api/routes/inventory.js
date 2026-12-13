@@ -177,6 +177,83 @@ router.get("/availability", authenticate({ roles: ["owner", "admin", "staff"] })
 
 router.use(authenticate({ roles: ["owner", "admin"] }));
 
+async function fetchBranchInventoryCore(branchId) {
+  const [productsRes, stockRes, costRpcRes] = await Promise.all([
+    supabaseAdmin
+      .from("products")
+      .select(
+        "id, product_code, barcode, product_name, brand, model, category_id, selling_price"
+      )
+      .eq("is_active", true)
+      .order("product_name"),
+
+    supabaseAdmin
+      .from("branch_stock")
+      .select("product_id, quantity, low_stock_level, updated_at")
+      .eq("branch_id", branchId),
+
+    supabaseAdmin.rpc("get_latest_purchase_costs", {
+      p_branch_id: branchId,
+    }),
+  ]);
+
+  if (productsRes.error) throw productsRes.error;
+  if (stockRes.error) throw stockRes.error;
+
+  const costMap = new Map();
+  if (!costRpcRes?.error && Array.isArray(costRpcRes?.data)) {
+    for (const row of costRpcRes.data) {
+      const priceNum = Number(row.purchase_price);
+      if (row.product_id && Number.isFinite(priceNum) && priceNum > 0) {
+        costMap.set(row.product_id, priceNum);
+      }
+    }
+  } else {
+    // Fallback until migration 20261213020000_latest_purchase_cost_rpc.sql is applied: page all purchases without any row cap
+    const branchCosts = new Map();
+    const fallbackCosts = new Map();
+    const pageSize = 1000;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data: purchaseRows, error: purchErr } = await supabaseAdmin
+        .from("purchases")
+        .select("branch_id, purchase_date, created_at, purchase_items(product_id, purchase_price)")
+        .order("purchase_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .range(offset, offset + pageSize - 1);
+
+      if (purchErr || !Array.isArray(purchaseRows) || purchaseRows.length === 0) {
+        break;
+      }
+      for (const purchase of purchaseRows) {
+        const pBranch = purchase.branch_id || "";
+        for (const item of purchase.purchase_items || []) {
+          const priceNum = Number(item.purchase_price);
+          if (!item.product_id || !Number.isFinite(priceNum) || priceNum <= 0) continue;
+          if (pBranch === branchId && !branchCosts.has(item.product_id)) {
+            branchCosts.set(item.product_id, priceNum);
+          }
+          if (!fallbackCosts.has(item.product_id)) {
+            fallbackCosts.set(item.product_id, priceNum);
+          }
+        }
+      }
+      if (purchaseRows.length < pageSize) break;
+    }
+    for (const [pid, val] of fallbackCosts.entries()) {
+      costMap.set(pid, branchCosts.get(pid) ?? val);
+    }
+    for (const [pid, val] of branchCosts.entries()) {
+      costMap.set(pid, val);
+    }
+  }
+
+  return {
+    products: productsRes.data || [],
+    stock: stockRes.data || [],
+    costMap,
+  };
+}
+
 // GET: Branch-wise inventory and stock levels
 router.get("/", async (req, res) => {
   try {
@@ -199,17 +276,34 @@ router.get("/", async (req, res) => {
       }
     }
 
-    const { data: branches, error: branchError } =
-      await supabaseAdmin
+    let branches = null;
+    let core = null;
+
+    if (branchId) {
+      const [branchesRes, loadedCore] = await Promise.all([
+        supabaseAdmin
+          .from("branches")
+          .select("id, branch_code, branch_name")
+          .eq("is_active", true)
+          .order("branch_code"),
+        fetchBranchInventoryCore(branchId),
+      ]);
+
+      if (branchesRes.error) throw branchesRes.error;
+      branches = branchesRes.data;
+      core = loadedCore;
+    } else {
+      const { data: branchRows, error: branchError } = await supabaseAdmin
         .from("branches")
         .select("id, branch_code, branch_name")
         .eq("is_active", true)
         .order("branch_code");
 
-    if (branchError) throw branchError;
-
-    if (!branchId && branches?.length) {
-      branchId = branches[0].id;
+      if (branchError) throw branchError;
+      branches = branchRows;
+      if (branches?.length) {
+        branchId = branches[0].id;
+      }
     }
 
     const validBranch = (branches || []).find(
@@ -220,55 +314,11 @@ router.get("/", async (req, res) => {
       return sendError(res, { status: 400, message: "No active or permitted branch available" });
     }
 
-    const [
-      { data: products, error: productError },
-      { data: stock, error: stockError },
-      purchasesRes,
-    ] = await Promise.all([
-      supabaseAdmin
-        .from("products")
-        .select(
-          "id, product_code, barcode, product_name, brand, model, category_id, selling_price"
-        )
-        .eq("is_active", true)
-        .order("product_name"),
-
-      supabaseAdmin
-        .from("branch_stock")
-        .select("product_id, quantity, low_stock_level, updated_at")
-        .eq("branch_id", branchId),
-
-      supabaseAdmin
-        .from("purchases")
-        .select("branch_id, purchase_date, created_at, purchase_items(product_id, purchase_price)")
-        .order("purchase_date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(1000),
-    ]);
-
-    if (productError) throw productError;
-    if (stockError) throw stockError;
-
-    const costByProductBranch = new Map();
-    if (!purchasesRes?.error && Array.isArray(purchasesRes?.data)) {
-      for (const purchase of purchasesRes.data) {
-        const pBranch = purchase.branch_id || "";
-        for (const item of purchase.purchase_items || []) {
-          const priceNum = Number(item.purchase_price);
-          if (!item.product_id || item.purchase_price === null || item.purchase_price === undefined || !Number.isFinite(priceNum) || priceNum <= 0) {
-            continue;
-          }
-          const branchKey = `${pBranch}:${item.product_id}`;
-          if (pBranch && !costByProductBranch.has(branchKey)) {
-            costByProductBranch.set(branchKey, priceNum);
-          }
-          const fallbackKey = `*:${item.product_id}`;
-          if (!costByProductBranch.has(fallbackKey)) {
-            costByProductBranch.set(fallbackKey, priceNum);
-          }
-        }
-      }
+    if (!core) {
+      core = await fetchBranchInventoryCore(branchId);
     }
+
+    const { products, stock, costMap } = core;
 
     const stockMap = new Map(
       (stock || []).map((item) => [item.product_id, item])
@@ -276,20 +326,19 @@ router.get("/", async (req, res) => {
 
     const inventory = (products || []).map((product) => {
       const item = stockMap.get(product.id);
+      const hasStockRow = Boolean(item);
 
       const quantity = Number(item?.quantity ?? 0);
       const lowStockLevel = effectiveLowStockLevel(item?.low_stock_level);
-      const statusKey = classifyStockStatus(quantity, lowStockLevel);
-      const latestCost =
-        costByProductBranch.get(`${branchId}:${product.id}`) ??
-        costByProductBranch.get(`*:${product.id}`) ??
-        0;
+      const statusKey = classifyStockStatus(quantity, lowStockLevel, hasStockRow);
+      const latestCost = costMap.get(product.id) ?? 0;
 
       return {
         ...product,
         selling_price: Number(product.selling_price),
         cost_price: Number(latestCost),
         quantity,
+        has_branch_stock: hasStockRow,
         low_stock_level: lowStockLevel,
         stock_status: formatStockStatusLabel(statusKey),
         stock_status_key: statusKey,

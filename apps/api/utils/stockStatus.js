@@ -7,7 +7,8 @@ function effectiveLowStockLevel(lowStockLevel) {
   return parsed;
 }
 
-function classifyStockStatus(quantity, lowStockLevel) {
+function classifyStockStatus(quantity, lowStockLevel, hasStockRow = true) {
+  if (!hasStockRow) return "never_stocked";
   const qty = Number(quantity ?? 0);
   const threshold = effectiveLowStockLevel(lowStockLevel);
   if (qty <= 0) return "out_of_stock";
@@ -16,6 +17,7 @@ function classifyStockStatus(quantity, lowStockLevel) {
 }
 
 function formatStockStatusLabel(status) {
+  if (status === "never_stocked") return "Not stocked";
   if (status === "out_of_stock") return "Out of stock";
   if (status === "low_stock") return "Low stock";
   return "In stock";

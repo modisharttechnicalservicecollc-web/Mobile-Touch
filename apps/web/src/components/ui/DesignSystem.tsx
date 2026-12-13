@@ -20,7 +20,7 @@ export function PageHeader({
   primaryAction,
   secondaryActions,
 }: {
-  icon: string;
+  icon: ReactNode;
   title: string;
   subtitle?: string;
   breadcrumb?: string;
@@ -95,7 +95,7 @@ export function EmptyState({
   message,
   action,
 }: {
-  icon?: string;
+  icon?: ReactNode;
   message: string;
   action?: ReactNode;
 }) {
@@ -117,7 +117,7 @@ export function StatCard({
   value,
   note,
 }: {
-  icon: string;
+  icon: ReactNode;
   tone?: "green" | "blue" | "orange" | "purple";
   label: string;
   value: ReactNode;

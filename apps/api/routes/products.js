@@ -212,7 +212,7 @@ router.get("/", authenticate({ roles: ["owner", "admin"], allowNative: true }), 
 
       supabaseAdmin
         .from("categories")
-        .select("id, category_name")
+        .select("id, category_name, is_active")
         .eq("is_active", true)
         .order("category_name"),
 
@@ -260,6 +260,7 @@ router.get("/", authenticate({ roles: ["owner", "admin"], allowNative: true }), 
         photo_url: product.photo_path ? photoUrls.get(product.photo_path) || null : null,
         selling_price: Number(product.selling_price),
         stock: Number(branchStock?.quantity || 0),
+        has_branch_stock: Boolean(branchStock),
         low_stock_level: effectiveLowStockLevel(branchStock?.low_stock_level),
       };
     });
