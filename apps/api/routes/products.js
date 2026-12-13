@@ -10,6 +10,7 @@ const { validateBody } = require("../middleware/validateBody");
 const {
   createProductSchema,
   updateProductSchema,
+  bulkUpdateProductGstSchema,
   createCategorySchema,
   updateCategorySchema,
 } = require("../validation/schemas");
@@ -219,7 +220,7 @@ router.get("/", authenticate({ roles: ["owner", "admin"], allowNative: true }), 
       supabaseAdmin
         .from("products")
         .select(
-          "id, product_code, barcode, product_name, brand, model, compatible_models, photo_path, category_id, selling_price, is_active, created_at"
+          "id, product_code, barcode, product_name, brand, model, compatible_models, photo_path, category_id, selling_price, gst_rate, price_includes_gst, is_active, created_at"
         )
         .order("product_name"),
     ]);
@@ -259,6 +260,8 @@ router.get("/", authenticate({ roles: ["owner", "admin"], allowNative: true }), 
         ...product,
         photo_url: product.photo_path ? photoUrls.get(product.photo_path) || null : null,
         selling_price: Number(product.selling_price),
+        gst_rate: Number(product.gst_rate ?? 18),
+        price_includes_gst: product.price_includes_gst !== false,
         stock: Number(branchStock?.quantity || 0),
         has_branch_stock: Boolean(branchStock),
         low_stock_level: effectiveLowStockLevel(branchStock?.low_stock_level),
@@ -382,6 +385,8 @@ router.post("/", authenticate({ roles: ["owner", "admin"], allowNative: true }),
           compatible_models: String(req.body.compatible_models || "").trim() || null,
           category_id: category_id || null,
           selling_price: price,
+          gst_rate: Number(req.validatedBody.gst_rate ?? 18),
+          price_includes_gst: req.validatedBody.price_includes_gst !== false,
           is_active: true,
         })
         .select()
@@ -444,6 +449,8 @@ router.patch("/:id", authenticate({ roles: ["owner", "admin"], allowNative: true
       "compatible_models",
       "category_id",
       "selling_price",
+      "gst_rate",
+      "price_includes_gst",
       "is_active",
     ];
 
@@ -897,5 +904,88 @@ router.delete("/:id/photo", authenticate({ roles: ["owner", "admin"] }), async (
     return sendError(res, { status: 500, message: "Unable to remove product photo." });
   }
 });
+
+// POST: Bulk update GST rate and price_includes_gst (by product_ids or Excel product_code items)
+router.post(
+  "/bulk-gst",
+  authenticate({ roles: ["owner", "admin"] }),
+  validateBody(bulkUpdateProductGstSchema),
+  async (req, res) => {
+    try {
+      const { product_ids, gst_rate, price_includes_gst, items } = req.validatedBody;
+      let updatedCount = 0;
+
+      if (Array.isArray(product_ids) && product_ids.length > 0) {
+        const updates = {};
+        if (gst_rate !== undefined) updates.gst_rate = Number(gst_rate);
+        if (price_includes_gst !== undefined) updates.price_includes_gst = Boolean(price_includes_gst);
+        if (Object.keys(updates).length === 0) {
+          return sendError(res, { status: 400, message: "Select a GST rate or inclusive option to update." });
+        }
+
+        const { data: updatedRows, error: updateError } = await supabaseAdmin
+          .from("products")
+          .update(updates)
+          .in("id", product_ids)
+          .select("id");
+        if (updateError) throw updateError;
+        updatedCount = (updatedRows || []).length;
+      } else if (Array.isArray(items) && items.length > 0) {
+        const codes = Array.from(new Set(items.map((item) => item.product_code.trim())));
+        const { data: existingProducts, error: findError } = await supabaseAdmin
+          .from("products")
+          .select("id, product_code")
+          .in("product_code", codes);
+        if (findError) throw findError;
+
+        const idByCode = new Map(
+          (existingProducts || []).map((p) => [String(p.product_code).trim().toLowerCase(), p.id])
+        );
+        const missingCodes = [];
+        for (const item of items) {
+          const prodId = idByCode.get(item.product_code.trim().toLowerCase());
+          if (!prodId) {
+            missingCodes.push(item.product_code);
+            continue;
+          }
+          const { error: rowError } = await supabaseAdmin
+            .from("products")
+            .update({
+              gst_rate: Number(item.gst_rate),
+              price_includes_gst: Boolean(item.price_includes_gst),
+            })
+            .eq("id", prodId);
+          if (rowError) throw rowError;
+          updatedCount += 1;
+        }
+
+        if (updatedCount === 0 && missingCodes.length > 0) {
+          return sendError(res, {
+            status: 400,
+            message: `No matching products found. Unknown codes: ${missingCodes.slice(0, 5).join(", ")}`,
+          });
+        }
+      } else {
+        return sendError(res, { status: 400, message: "Select products or upload an Excel file." });
+      }
+
+      await supabaseAdmin.from("audit_logs").insert({
+        branch_id: req.profile.branch_id || null,
+        user_id: req.user.id,
+        action: "products_bulk_gst_updated",
+        table_name: "products",
+        details: { updated_count: updatedCount, gst_rate, price_includes_gst },
+      });
+
+      return sendSuccess(res, {
+        message: `Updated GST settings on ${updatedCount} ${updatedCount === 1 ? "product" : "products"}.`,
+        data: { updated_count: updatedCount },
+      });
+    } catch (error) {
+      console.error("Bulk GST update error:", error);
+      return sendError(res, { status: 500, message: "Unable to bulk update product GST settings." });
+    }
+  }
+);
 
 module.exports = router;

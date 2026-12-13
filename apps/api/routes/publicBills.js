@@ -89,13 +89,25 @@ router.get("/bill/:token", publicBillRateLimit, async (req, res) => {
     }
 
     const [itemsResult, branchResult] = await Promise.all([
-      supabaseAdmin
-        .from("sale_items")
-        .select(
-          "quantity, selling_price, line_total, warranty_enabled, serial_number, serial_numbers, products(product_name, product_code)"
-        )
-        .eq("sale_id", tokenRow.sale_id)
-        .order("id"),
+      (async () => {
+        let ir = await supabaseAdmin
+          .from("sale_items")
+          .select(
+            "quantity, selling_price, gst_rate, price_includes_gst, taxable_amount, gst_amount, line_total, warranty_enabled, serial_number, serial_numbers, products(product_name, product_code)"
+          )
+          .eq("sale_id", tokenRow.sale_id)
+          .order("id");
+        if (ir.error && (ir.error.code === "42703" || /gst_rate|price_includes_gst|taxable_amount|gst_amount/i.test(ir.error.message || ""))) {
+          ir = await supabaseAdmin
+            .from("sale_items")
+            .select(
+              "quantity, selling_price, line_total, warranty_enabled, serial_number, serial_numbers, products(product_name, product_code)"
+            )
+            .eq("sale_id", tokenRow.sale_id)
+            .order("id");
+        }
+        return ir;
+      })(),
       (async () => {
         let br = await supabaseAdmin
           .from("branches")

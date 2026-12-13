@@ -3,6 +3,7 @@ import { apiFetch } from "./lib/api";
 import { formatPaymentMethod } from "./constants/paymentMethods";
 import { formatBusinessLongDate } from "./lib/dateTime";
 import { BrandLogo } from "./components/ui/BrandLogo";
+import { groupGstSummaryRows } from "./components/billing/billingMath";
 import type { BrandingInfo } from "./lib/branding";
 
 type SharedSale = {
@@ -24,6 +25,10 @@ type SharedSale = {
 type SharedItem = {
   quantity: number;
   selling_price: number;
+  gst_rate?: number | null;
+  price_includes_gst?: boolean | null;
+  taxable_amount?: number | null;
+  gst_amount?: number | null;
   line_total: number | null;
   warranty_enabled: boolean;
   serial_number: string | null;
@@ -396,7 +401,7 @@ export default function PublicBillView({
           </div>
           {sale.gst_enabled && (
             <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 0" }}>
-              <span>{hasSavedGstRate ? `GST (${Number(sale.gst_rate)}%)` : "GST"}</span>
+              <span>{hasSavedGstRate ? `GST (${Number(sale.gst_rate)}%)` : "Total GST"}</span>
               <strong>{money(sale.gst_amount)}</strong>
             </div>
           )}
@@ -415,6 +420,64 @@ export default function PublicBillView({
             <span>{money(sale.grand_total)}</span>
           </div>
         </div>
+
+        {sale.gst_enabled && (() => {
+          const gstLines = items
+            .filter(
+              (item) =>
+                item.taxable_amount !== null &&
+                item.taxable_amount !== undefined &&
+                item.gst_amount !== null &&
+                item.gst_amount !== undefined &&
+                Number(item.gst_rate || 0) > 0
+            )
+            .map((item) => ({
+              gstRate: Number(item.gst_rate || 0),
+              taxableAmount: Number(item.taxable_amount || 0),
+              gstAmount: Number(item.gst_amount || 0),
+            }));
+          const summaryRows = groupGstSummaryRows(gstLines);
+          if (summaryRows.length === 0) return null;
+          const hasInclusive = items.some((item) => item.price_includes_gst === true);
+          return (
+            <div style={{ marginTop: "14px", fontSize: "12px" }}>
+              <strong style={{ display: "block", marginBottom: "6px" }}>GST Summary</strong>
+              <div style={{ overflowX: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
+                  <thead>
+                    <tr style={{ background: "#f0f3f8", textAlign: "left" }}>
+                      <th style={{ padding: "6px 8px", border: "1px solid #cbd5e1" }}>GST %</th>
+                      <th style={{ padding: "6px 8px", border: "1px solid #cbd5e1", textAlign: "right" }}>Taxable</th>
+                      <th style={{ padding: "6px 8px", border: "1px solid #cbd5e1", textAlign: "right" }}>CGST</th>
+                      <th style={{ padding: "6px 8px", border: "1px solid #cbd5e1", textAlign: "right" }}>SGST</th>
+                      <th style={{ padding: "6px 8px", border: "1px solid #cbd5e1", textAlign: "right" }}>Total GST</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summaryRows.map((r) => (
+                      <tr key={r.rate}>
+                        <td style={{ padding: "6px 8px", border: "1px solid #cbd5e1" }}>{r.rate}%</td>
+                        <td style={{ padding: "6px 8px", border: "1px solid #cbd5e1", textAlign: "right" }}>{money(r.taxableAmount)}</td>
+                        <td style={{ padding: "6px 8px", border: "1px solid #cbd5e1", textAlign: "right" }}>
+                          {money(r.cgstAmount)} ({r.cgstRate}%)
+                        </td>
+                        <td style={{ padding: "6px 8px", border: "1px solid #cbd5e1", textAlign: "right" }}>
+                          {money(r.sgstAmount)} ({r.sgstRate}%)
+                        </td>
+                        <td style={{ padding: "6px 8px", border: "1px solid #cbd5e1", textAlign: "right" }}>{money(r.totalGst)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {hasInclusive && (
+                <p style={{ margin: "4px 0 0", fontSize: "11px", color: "#526277" }}>
+                  Prices inclusive of GST
+                </p>
+              )}
+            </div>
+          );
+        })()}
 
         {branch?.instagram_url && (
           <div style={{ marginTop: "20px", textAlign: "center" }}>

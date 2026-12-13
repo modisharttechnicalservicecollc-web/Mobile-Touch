@@ -131,6 +131,54 @@ function computeBusinessReport({
     .sort((a, b) => b.amount - a.amount || b.quantity - a.quantity)
     .slice(0, 8);
 
+  const totalGstCollected = round2(
+    completedSales.reduce((sum, s) => sum + Number(s.gst_amount || 0), 0)
+  );
+  const gstByRateMap = new Map();
+  for (const sale of completedSales) {
+    const items = sale.sale_items || [];
+    const hasPerItemTax = items.some(
+      (it) =>
+        it.gst_amount !== null &&
+        it.gst_amount !== undefined &&
+        it.taxable_amount !== null &&
+        it.taxable_amount !== undefined
+    );
+    if (hasPerItemTax) {
+      for (const it of items) {
+        const rate = round2(Number(it.gst_rate || 0));
+        const gst = round2(Number(it.gst_amount || 0));
+        const taxable = round2(Number(it.taxable_amount || 0));
+        if (rate <= 0 && gst <= 0) continue;
+        const entry = gstByRateMap.get(rate) || { rate, taxableAmount: 0, gstAmount: 0 };
+        entry.taxableAmount = round2(entry.taxableAmount + taxable);
+        entry.gstAmount = round2(entry.gstAmount + gst);
+        gstByRateMap.set(rate, entry);
+      }
+    } else if (sale.gst_enabled && Number(sale.gst_amount || 0) > 0) {
+      const rate = round2(Number(sale.gst_rate ?? 0));
+      const taxable = round2(Math.max(0, Number(sale.subtotal || 0) - Number(sale.discount_amount || 0)));
+      const gst = round2(Number(sale.gst_amount || 0));
+      const entry = gstByRateMap.get(rate) || { rate, taxableAmount: 0, gstAmount: 0 };
+      entry.taxableAmount = round2(entry.taxableAmount + taxable);
+      entry.gstAmount = round2(entry.gstAmount + gst);
+      gstByRateMap.set(rate, entry);
+    }
+  }
+  const gstByRate = Array.from(gstByRateMap.values())
+    .sort((a, b) => a.rate - b.rate)
+    .map((row) => {
+      const cgstAmount = round2(row.gstAmount / 2);
+      const sgstAmount = round2(row.gstAmount - cgstAmount);
+      return {
+        rate: row.rate,
+        taxableAmount: row.taxableAmount,
+        cgstAmount,
+        sgstAmount,
+        gstAmount: row.gstAmount,
+      };
+    });
+
   return {
     summary: {
       totalSales,
@@ -138,6 +186,11 @@ function computeBusinessReport({
       grossProfit: profitInfo.profit,
       excludedProfitItemCount: profitInfo.excludedItemCount,
       totalExpenses,
+      totalGstCollected,
+    },
+    gstSummary: {
+      totalGstCollected,
+      byRate: gstByRate,
     },
     dailySeries,
     expensesByCategory,

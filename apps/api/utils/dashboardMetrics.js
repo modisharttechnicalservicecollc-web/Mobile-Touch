@@ -66,11 +66,17 @@ function computeGrossProfit(salesRows, costByProductBranch) {
 
       const qty = Number(item.quantity || 0);
       const sellPrice = Number(item.selling_price || 0);
+      const hasSavedTaxable =
+        item.taxable_amount !== undefined &&
+        item.taxable_amount !== null &&
+        Number.isFinite(Number(item.taxable_amount));
       const lineTotal =
         item.line_total !== undefined && item.line_total !== null
           ? Number(item.line_total)
           : sellPrice * qty;
-      const netLineRevenue = lineTotal * discountFactor;
+      const netLineRevenue = hasSavedTaxable
+        ? Number(item.taxable_amount)
+        : lineTotal * discountFactor;
       saleProfit += netLineRevenue - Number(unitCost) * qty;
     }
 

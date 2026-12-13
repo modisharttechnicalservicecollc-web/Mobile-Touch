@@ -90,6 +90,12 @@ const createPurchaseSchema = z
   });
 
 // Products & Categories
+const gstRateSchema = z.coerce
+  .number()
+  .refine((v) => [0, 5, 12, 18, 28].includes(v), {
+    message: "GST rate must be 0, 5, 12, 18, or 28.",
+  });
+
 const createProductSchema = z.object({
   product_code: z.string().trim().min(1, "Product code is required.").max(100),
   barcode: z.string().trim().max(100).nullable().optional(),
@@ -99,6 +105,8 @@ const createProductSchema = z.object({
   compatible_models: z.string().trim().max(300, "Compatible models cannot exceed 300 characters.").nullable().optional(),
   category_id: uuidSchema.nullable().optional(),
   selling_price: z.coerce.number().min(0, "Selling price cannot be negative."),
+  gst_rate: gstRateSchema.optional().default(18),
+  price_includes_gst: z.boolean().optional().default(true),
   opening_stock: z.coerce.number().int("Opening stock must be a whole number.").min(0, "Opening stock cannot be negative.").optional(),
   low_stock_level: z.coerce.number().int("Low stock level must be a whole number.").min(0, "Low stock level cannot be negative.").optional(),
   branch_id: uuidSchema.nullable().optional(),
@@ -113,9 +121,28 @@ const updateProductSchema = z.object({
   compatible_models: z.string().trim().max(300, "Compatible models cannot exceed 300 characters.").nullable().optional(),
   category_id: uuidSchema.nullable().optional(),
   selling_price: z.coerce.number().min(0).optional(),
+  gst_rate: gstRateSchema.optional(),
+  price_includes_gst: z.boolean().optional(),
   low_stock_level: z.coerce.number().int("Low stock level must be a whole number.").min(0).optional(),
   branch_id: uuidSchema.nullable().optional(),
   is_active: z.boolean().optional(),
+});
+
+const bulkUpdateProductGstSchema = z.object({
+  product_ids: z.array(uuidSchema).min(1).max(500).optional(),
+  gst_rate: gstRateSchema.optional(),
+  price_includes_gst: z.boolean().optional(),
+  items: z
+    .array(
+      z.object({
+        product_code: z.string().trim().min(1, "Product code is required.").max(100),
+        gst_rate: gstRateSchema,
+        price_includes_gst: z.boolean(),
+      })
+    )
+    .min(1)
+    .max(500)
+    .optional(),
 });
 
 const createCategorySchema = z.object({
@@ -273,6 +300,7 @@ module.exports = {
   createPurchaseSchema,
   createProductSchema,
   updateProductSchema,
+  bulkUpdateProductGstSchema,
   createCategorySchema,
   updateCategorySchema,
   createCustomerSchema,

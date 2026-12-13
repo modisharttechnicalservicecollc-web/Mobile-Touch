@@ -171,19 +171,19 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
         from,
         to,
         branchFilter,
-        "id, branch_id, subtotal, discount_amount, grand_total, payment_method, status, invoice_date, sale_items(product_id, quantity, selling_price, line_total)"
+        "id, branch_id, subtotal, discount_amount, grand_total, payment_method, status, invoice_date, sale_items(product_id, quantity, selling_price, taxable_amount, line_total)"
       ),
       fetchPagedSales(
         yesterdayBounds.fromIso,
         yesterdayBounds.toIso,
         branchFilter,
-        "id, branch_id, subtotal, discount_amount, grand_total, payment_method, status, sale_items(product_id, quantity, selling_price, line_total)"
+        "id, branch_id, subtotal, discount_amount, grand_total, payment_method, status, sale_items(product_id, quantity, selling_price, taxable_amount, line_total)"
       ),
       fetchPagedSales(
         sixMonthsStart,
         to,
         branchFilter,
-        "id, branch_id, subtotal, discount_amount, grand_total, payment_method, status, invoice_date, sale_items(product_id, quantity, selling_price, line_total, products(product_code, product_name))"
+        "id, branch_id, subtotal, discount_amount, grand_total, payment_method, status, invoice_date, sale_items(product_id, quantity, selling_price, taxable_amount, line_total, products(product_code, product_name))"
       ),
       (() => {
         let query = supabaseAdmin

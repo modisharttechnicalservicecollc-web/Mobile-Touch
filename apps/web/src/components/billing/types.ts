@@ -9,6 +9,8 @@ export type Product = {
   photo_url?: string | null;
   category: string;
   price: number;
+  gst_rate?: number;
+  price_includes_gst?: boolean;
   stock: number;
 };
 
@@ -18,7 +20,21 @@ export type CartItem = {
   warranty: boolean;
   serialNumber: string;
   serialNumbers: string[];
+  gst_rate?: number;
+  price_includes_gst?: boolean;
+  taxable_amount?: number;
+  gst_amount?: number;
   lineTotal?: number;
+};
+
+export type GstRateSummaryRow = {
+  rate: number;
+  taxableAmount: number;
+  cgstRate: number;
+  cgstAmount: number;
+  sgstRate: number;
+  sgstAmount: number;
+  totalGst: number;
 };
 
 export type Branch = {

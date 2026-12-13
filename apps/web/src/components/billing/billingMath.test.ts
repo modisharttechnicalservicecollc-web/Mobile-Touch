@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  calculateBillBreakdown,
   calculateDiscountAmount,
   calculateGrandTotal,
   calculateGstAmount,
@@ -9,7 +10,12 @@ import {
 } from "./billingMath.ts";
 import type { CartItem } from "./types.ts";
 
-function item(price: number, quantity: number): CartItem {
+function item(
+  price: number,
+  quantity: number,
+  gstRate = 18,
+  priceIncludesGst = true
+): CartItem {
   return {
     product: {
       id: "p1",
@@ -20,6 +26,8 @@ function item(price: number, quantity: number): CartItem {
       model: "",
       category: "",
       price,
+      gst_rate: gstRate,
+      price_includes_gst: priceIncludesGst,
       stock: 100,
     },
     quantity,
@@ -53,4 +61,63 @@ test("calculateGrandTotal computes subtotal - discount + gst", () => {
   const discount = calculateDiscountAmount(subtotal, true, "percent", 10);
   const gst = calculateGstAmount(subtotal, discount, true, 18);
   assert.equal(calculateGrandTotal(subtotal, discount, gst), 1062);
+});
+
+test("calculateBillBreakdown handles inclusive 118 @18% -> taxable 100, CGST 9, SGST 9, total 118", () => {
+  const res = calculateBillBreakdown([item(118, 1, 18, true)], 0, true);
+  assert.equal(res.taxableTotal, 100);
+  assert.equal(res.gstTotal, 18);
+  assert.equal(res.grandTotal, 118);
+  assert.equal(res.hasInclusiveItems, true);
+  assert.equal(res.lines[0].cgstAmount, 9);
+  assert.equal(res.lines[0].sgstAmount, 9);
+  assert.equal(res.rateSummary[0].rate, 18);
+  assert.equal(res.rateSummary[0].cgstAmount, 9);
+  assert.equal(res.rateSummary[0].sgstAmount, 9);
+});
+
+test("calculateBillBreakdown handles exclusive 100 @18% -> taxable 100, total 118", () => {
+  const res = calculateBillBreakdown([item(100, 1, 18, false)], 0, true);
+  assert.equal(res.taxableTotal, 100);
+  assert.equal(res.gstTotal, 18);
+  assert.equal(res.grandTotal, 118);
+  assert.equal(res.hasInclusiveItems, false);
+  assert.equal(res.lines[0].cgstAmount, 9);
+  assert.equal(res.lines[0].sgstAmount, 9);
+});
+
+test("calculateBillBreakdown handles mixed inclusive & exclusive bill with different rates", () => {
+  const res = calculateBillBreakdown(
+    [item(118, 1, 18, true), item(200, 1, 5, false)],
+    0,
+    true
+  );
+  // Line 1: 118 incl @18% -> taxable 100, gst 18, total 118
+  // Line 2: 200 excl @5% -> taxable 200, gst 10, total 210
+  assert.equal(res.taxableTotal, 300);
+  assert.equal(res.gstTotal, 28);
+  assert.equal(res.grandTotal, 328);
+  assert.equal(res.rateSummary.length, 2);
+  assert.equal(res.rateSummary[0].rate, 5);
+  assert.equal(res.rateSummary[1].rate, 18);
+});
+
+test("calculateBillBreakdown spreads bill-level discount proportionally before GST", () => {
+  // 118 incl @18% with 10% bill discount (11.80) -> net 106.20 -> taxable 90.00, gst 16.20
+  const res = calculateBillBreakdown([item(118, 1, 18, true)], 11.8, true);
+  assert.equal(res.taxableTotal, 90);
+  assert.equal(res.gstTotal, 16.2);
+  assert.equal(res.grandTotal, 106.2);
+});
+
+test("calculateBillBreakdown Non-GST bill keeps listed prices with 0 GST", () => {
+  const res = calculateBillBreakdown(
+    [item(118, 1, 18, true), item(100, 1, 18, false)],
+    0,
+    false
+  );
+  assert.equal(res.gstTotal, 0);
+  assert.equal(res.grandTotal, 218);
+  assert.equal(res.rateSummary.length, 0);
+  assert.equal(res.hasInclusiveItems, false);
 });

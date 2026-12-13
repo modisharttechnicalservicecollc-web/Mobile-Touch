@@ -27,9 +27,8 @@ const moneyInr = (value: number | string) =>
     maximumFractionDigits: 2,
   }).format(Number(value) || 0);
 import {
+  calculateBillBreakdown,
   calculateDiscountAmount,
-  calculateGrandTotal,
-  calculateGstAmount,
   calculateSubtotal,
 } from "./components/billing/billingMath";
 import { BillingCart } from "./components/billing/BillingCart";
@@ -103,7 +102,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
   const [discountApplied, setDiscountApplied] = useState(false);
   const [previousDiscount, setPreviousDiscount] = useState(0);
 
-  const [gstEnabled, setGstEnabled] = useState(false);
+  const [gstEnabled, setGstEnabled] = useState(true);
   const [gstRate, setGstRate] = useState("18");
   const [paymentMethod, setPaymentMethod] = useState<SalePaymentMethod>("cash");
   const [recentBills, setRecentBills] = useState<RecentBill[]>([]);
@@ -318,13 +317,9 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
     discountMode,
     enteredDiscount
   );
-  const gstAmount = calculateGstAmount(
-    subtotal,
-    discountAmount,
-    gstEnabled,
-    Number(gstRate) || 0
-  );
-  const finalTotal = calculateGrandTotal(subtotal, discountAmount, gstAmount);
+  const billBreakdown = calculateBillBreakdown(cart, discountAmount, gstEnabled);
+  const gstAmount = billBreakdown.gstTotal;
+  const finalTotal = billBreakdown.grandTotal;
 
   async function findCustomer(mobile: string) {
     const cleanNumber = mobile.replace(/\D/g, "").slice(0, 10);
@@ -740,7 +735,17 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
   async function saveAndPrintBill() {
     if (!validateBill()) return;
 
-    const snapshotCart = cart;
+    const snapshotCart = cart.map((item, idx) => {
+      const calc = billBreakdown.lines[idx];
+      return {
+        ...item,
+        gst_rate: calc?.gstRate ?? (gstEnabled ? Number(item.product.gst_rate ?? 18) : 0),
+        price_includes_gst: calc?.priceIncludesGst ?? (item.product.price_includes_gst !== false),
+        taxable_amount: calc?.taxableAmount,
+        gst_amount: calc?.gstAmount,
+        lineTotal: calc?.lineTotal,
+      };
+    });
     const snapshotCustomerName = customerName;
     const snapshotCustomerMobile = customerMobile;
     const snapshotAddress = address;
@@ -814,7 +819,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
       setDiscountMode("percent");
       setDiscountValue("");
       setDiscountApplied(false);
-      setGstEnabled(false);
+      setGstEnabled(true);
       setGstRate("18");
       setRestoredDraftBanner(false);
       if (selectedBranch) {
@@ -1088,8 +1093,10 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
             discountAmount={discountAmount}
             effectiveDiscountPercent={effectiveDiscountPercent}
             gstEnabled={gstEnabled}
-            gstRate={gstRate}
             gstAmount={gstAmount}
+            taxableTotal={billBreakdown.taxableTotal}
+            hasInclusiveItems={billBreakdown.hasInclusiveItems}
+            rateSummary={billBreakdown.rateSummary}
             paymentMethod={paymentMethod}
             subtotal={subtotal}
             finalTotal={finalTotal}
@@ -1112,7 +1119,6 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
             onApplyDiscount={applyDiscount}
             onClearDiscount={clearDiscount}
             onGstEnabledChange={setGstEnabled}
-            onGstRateChange={setGstRate}
             onPaymentMethodChange={setPaymentMethod}
             onSaveAndPrint={saveAndPrintBill}
           />

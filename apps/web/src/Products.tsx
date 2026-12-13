@@ -10,6 +10,7 @@ import {
 } from "./components/ui/DesignSystem";
 import { useRememberedTab } from "./components/ui/useRememberedTab";
 import { ShinyButton } from "./components/ui/ShinyButton";
+import { downloadProductGstTemplate, parseProductGstUpload } from "./stockExcel";
 import "./Products.css";
 
 type Branch = {
@@ -37,6 +38,8 @@ type Product = {
   photo_url?: string | null;
   category_id: string | null;
   selling_price: number;
+  gst_rate?: number;
+  price_includes_gst?: boolean;
   is_active: boolean;
   stock: number;
   has_branch_stock?: boolean;
@@ -52,6 +55,8 @@ const emptyForm = {
   compatible_models: "",
   category_id: "",
   selling_price: "",
+  gst_rate: "18",
+  price_includes_gst: true,
   low_stock_level: "5",
 };
 
@@ -84,6 +89,10 @@ export default function Products() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkGstRate, setBulkGstRate] = useState("18");
+  const [bulkIncludesGst, setBulkIncludesGst] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -202,7 +211,7 @@ export default function Products() {
     return () => window.clearTimeout(timer);
   }, [activeTab, loadAllCategories]);
 
-  function updateField(field: keyof typeof emptyForm, value: string) {
+  function updateField<K extends keyof typeof emptyForm>(field: K, value: (typeof emptyForm)[K]) {
     setForm((previous) => ({
       ...previous,
       [field]: value,
@@ -233,6 +242,8 @@ export default function Products() {
       compatible_models: product.compatible_models || "",
       category_id: product.category_id || "",
       selling_price: String(product.selling_price),
+      gst_rate: String(product.gst_rate ?? 18),
+      price_includes_gst: product.price_includes_gst !== false,
       low_stock_level: String(product.low_stock_level ?? 5),
     });
 
@@ -283,6 +294,8 @@ export default function Products() {
         compatible_models: form.compatible_models.trim() || null,
         category_id: form.category_id || null,
         selling_price: Number(form.selling_price),
+        gst_rate: Number(form.gst_rate || 18),
+        price_includes_gst: Boolean(form.price_includes_gst),
         low_stock_level: Math.max(0, Math.floor(Number(form.low_stock_level || 5))),
         branch_id: branchId,
       };
@@ -377,6 +390,57 @@ export default function Products() {
       setError(err instanceof Error ? err.message : "Unable to change branch.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function applyBulkGst() {
+    if (selectedIds.length === 0) return;
+    try {
+      setBulkBusy(true);
+      setError("");
+      setSuccess("");
+      await apiFetch("/api/products/bulk-gst", {
+        method: "POST",
+        body: JSON.stringify({
+          product_ids: selectedIds,
+          gst_rate: Number(bulkGstRate),
+          price_includes_gst: bulkIncludesGst,
+        }),
+      });
+      const count = selectedIds.length;
+      setSelectedIds([]);
+      await loadProducts(branchId);
+      setSuccess(`Updated GST settings for ${count} ${count === 1 ? "product" : "products"}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to bulk update GST settings.");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleProductGstImport(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      setBulkBusy(true);
+      setError("");
+      setSuccess("");
+      const rows = await parseProductGstUpload(file);
+      if (rows.length === 0) {
+        setError("No product rows found in the uploaded Excel file.");
+        return;
+      }
+      await apiFetch("/api/products/bulk-gst", {
+        method: "POST",
+        body: JSON.stringify({ items: rows }),
+      });
+      await loadProducts(branchId);
+      setSuccess(`Imported GST settings for ${rows.length} ${rows.length === 1 ? "product" : "products"}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to import product GST Excel.");
+    } finally {
+      setBulkBusy(false);
     }
   }
 
@@ -773,6 +837,29 @@ export default function Products() {
               </label>
 
               <label>
+                GST Rate (%)
+                <select
+                  value={form.gst_rate}
+                  onChange={(e) => updateField("gst_rate", e.target.value)}
+                >
+                  <option value="0">0% (Exempt / Nil)</option>
+                  <option value="5">5%</option>
+                  <option value="12">12%</option>
+                  <option value="18">18% (Standard)</option>
+                  <option value="28">28%</option>
+                </select>
+              </label>
+
+              <label className="invoice-setting-toggle" style={{ alignSelf: "end", paddingBottom: "8px" }}>
+                <input
+                  type="checkbox"
+                  checked={form.price_includes_gst}
+                  onChange={(e) => updateField("price_includes_gst", e.target.checked)}
+                />
+                Selling price already includes GST
+              </label>
+
+              <label>
                 Low Stock Alert Level
                 <input
                   type="number"
@@ -816,7 +903,36 @@ export default function Products() {
       <div className="products-table-card">
         <div className="products-table-heading">
           <h2>Product Catalogue</h2>
-          <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="module-secondary"
+              disabled={products.length === 0 || bulkBusy}
+              onClick={() =>
+                downloadProductGstTemplate(
+                  products.map((p) => ({
+                    product_code: p.product_code,
+                    barcode: p.barcode,
+                    product_name: p.product_name,
+                    selling_price: p.selling_price,
+                    gst_rate: Number(p.gst_rate ?? 18),
+                    price_includes_gst: p.price_includes_gst !== false,
+                  }))
+                )
+              }
+            >
+              Export GST Excel
+            </button>
+            <label className="module-secondary" style={{ cursor: "pointer", display: "inline-flex", alignItems: "center" }}>
+              Import GST Excel
+              <input
+                type="file"
+                accept=".xlsx"
+                disabled={bulkBusy}
+                onChange={handleProductGstImport}
+                style={{ display: "none" }}
+              />
+            </label>
             <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13px" }}>
               Show
               <select
@@ -837,6 +953,59 @@ export default function Products() {
             </span>
           </div>
         </div>
+
+        {selectedIds.length > 0 && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "10px",
+              padding: "10px 14px",
+              marginBottom: "12px",
+              borderRadius: "10px",
+              background: "var(--brand-soft, #eff6ff)",
+              border: "1px solid var(--border-color)",
+            }}
+          >
+            <strong style={{ fontSize: "13px" }}>{selectedIds.length} selected</strong>
+            <select
+              aria-label="Bulk GST Rate"
+              value={bulkGstRate}
+              onChange={(e) => setBulkGstRate(e.target.value)}
+            >
+              <option value="0">0% GST</option>
+              <option value="5">5% GST</option>
+              <option value="12">12% GST</option>
+              <option value="18">18% GST</option>
+              <option value="28">28% GST</option>
+            </select>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13px" }}>
+              <input
+                type="checkbox"
+                checked={bulkIncludesGst}
+                onChange={(e) => setBulkIncludesGst(e.target.checked)}
+              />
+              Price includes GST
+            </label>
+            <button
+              type="button"
+              className="module-primary"
+              disabled={bulkBusy}
+              onClick={applyBulkGst}
+            >
+              {bulkBusy ? "Updating…" : "Apply GST to Selected"}
+            </button>
+            <button
+              type="button"
+              className="module-secondary"
+              disabled={bulkBusy}
+              onClick={() => setSelectedIds([])}
+            >
+              Clear
+            </button>
+          </div>
+        )}
 
         {filteredProducts.length === 0 ? (
           <EmptyState
@@ -867,6 +1036,34 @@ export default function Products() {
           <table className="products-table mobile-stack-table">
             <thead>
               <tr>
+                <th style={{ width: "36px" }}>
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible products"
+                    checked={
+                      filteredProducts.length > 0 &&
+                      filteredProducts
+                        .slice(
+                          (Math.min(page, Math.max(1, Math.ceil(filteredProducts.length / pageSize))) - 1) * pageSize,
+                          Math.min(page, Math.max(1, Math.ceil(filteredProducts.length / pageSize))) * pageSize
+                        )
+                        .every((p) => selectedIds.includes(p.id))
+                    }
+                    onChange={(e) => {
+                      const visible = filteredProducts
+                        .slice(
+                          (Math.min(page, Math.max(1, Math.ceil(filteredProducts.length / pageSize))) - 1) * pageSize,
+                          Math.min(page, Math.max(1, Math.ceil(filteredProducts.length / pageSize))) * pageSize
+                        )
+                        .map((p) => p.id);
+                      if (e.target.checked) {
+                        setSelectedIds((prev) => Array.from(new Set([...prev, ...visible])));
+                      } else {
+                        setSelectedIds((prev) => prev.filter((id) => !visible.includes(id)));
+                      }
+                    }}
+                  />
+                </th>
                 <th>Product Code</th>
                 <th>Product Details</th>
                 <th>Barcode</th>
@@ -891,6 +1088,20 @@ export default function Products() {
 
                   return (
                     <tr key={product.id}>
+                      <td data-label="Select">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${product.product_name}`}
+                          checked={selectedIds.includes(product.id)}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedIds((prev) => [...prev, product.id]);
+                            } else {
+                              setSelectedIds((prev) => prev.filter((id) => id !== product.id));
+                            }
+                          }}
+                        />
+                      </td>
                       <td data-label="Code">{product.product_code}</td>
 
                       <td data-label="Product">
@@ -938,7 +1149,14 @@ export default function Products() {
 
                       <td data-label="Barcode">{product.barcode || "—"}</td>
                       <td data-label="Category">{category?.category_name || "—"}</td>
-                      <td data-label="Price">₹{Number(product.selling_price || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                      <td data-label="Price">
+                        <div>₹{Number(product.selling_price || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                        <small style={{ display: "inline-block", marginTop: "2px" }}>
+                          <StatusBadge variant={product.price_includes_gst !== false ? "info" : "warning"}>
+                            {Number(product.gst_rate ?? 18)}% {product.price_includes_gst !== false ? "Incl. GST" : "+GST"}
+                          </StatusBadge>
+                        </small>
+                      </td>
 
                       <td data-label="Stock">
                         <strong>{product.stock}</strong>

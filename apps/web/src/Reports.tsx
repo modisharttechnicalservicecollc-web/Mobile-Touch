@@ -34,6 +34,17 @@ type ReportResponse = {
     grossProfit?: number;
     excludedProfitItemCount?: number;
     totalExpenses: number;
+    totalGstCollected?: number;
+  };
+  gstSummary?: {
+    totalGstCollected: number;
+    byRate: Array<{
+      rate: number;
+      taxableAmount: number;
+      cgstAmount: number;
+      sgstAmount: number;
+      gstAmount: number;
+    }>;
   };
   dailySeries: Array<{
     date: string;
@@ -450,6 +461,46 @@ export default function Reports({ role = "admin" }: { role?: string }) {
                   )}
                 </section>
               </div>
+
+              {isOwner && data.gstSummary && (
+                <section className="card" style={{ marginTop: "16px" }}>
+                  <div className="card-header">
+                    <div>
+                      <h2>GST Collected</h2>
+                      <p>Tax collected on completed bills for the selected range, grouped by rate</p>
+                    </div>
+                    <strong style={{ fontSize: "18px" }}>{money(data.gstSummary.totalGstCollected)}</strong>
+                  </div>
+                  {data.gstSummary.byRate.length === 0 ? (
+                    <EmptyState icon={<Receipt size={28} strokeWidth={1.8} />} message="No GST collected in this date range." />
+                  ) : (
+                    <div style={{ overflowX: "auto" }}>
+                      <table className="mobile-stack-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+                        <thead>
+                          <tr style={{ background: "var(--bg-muted)", textAlign: "left" }}>
+                            <th style={{ padding: "10px" }}>GST Rate</th>
+                            <th style={{ padding: "10px" }}>Taxable Value</th>
+                            <th style={{ padding: "10px" }}>CGST</th>
+                            <th style={{ padding: "10px" }}>SGST</th>
+                            <th style={{ padding: "10px" }}>Total GST</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.gstSummary.byRate.map((row) => (
+                            <tr key={row.rate} style={{ borderTop: "1px solid var(--border-color)" }}>
+                              <td data-label="GST Rate" style={{ padding: "10px" }}>{row.rate}%</td>
+                              <td data-label="Taxable Value" style={{ padding: "10px" }}>{money(row.taxableAmount)}</td>
+                              <td data-label="CGST" style={{ padding: "10px" }}>{money(row.cgstAmount)}</td>
+                              <td data-label="SGST" style={{ padding: "10px" }}>{money(row.sgstAmount)}</td>
+                              <td data-label="Total GST" style={{ padding: "10px", fontWeight: 700 }}>{money(row.gstAmount)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              )}
             </>
           )}
 

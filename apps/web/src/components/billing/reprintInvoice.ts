@@ -27,6 +27,10 @@ type SavedSaleItemRow = {
   warranty_enabled: boolean;
   serial_number: string | null;
   serial_numbers: string[] | null;
+  gst_rate?: number | null;
+  price_includes_gst?: boolean | null;
+  taxable_amount?: number | null;
+  gst_amount?: number | null;
   line_total?: number | null;
   products: { product_name?: string; product_code?: string } | null;
 };
@@ -76,6 +80,10 @@ export async function reprintSavedInvoice(saleId: string): Promise<void> {
         warranty: Boolean(row.warranty_enabled),
         serialNumber: row.serial_number || "",
         serialNumbers: Array.isArray(row.serial_numbers) ? row.serial_numbers : [],
+        gst_rate: row.gst_rate !== null && row.gst_rate !== undefined ? Number(row.gst_rate) : undefined,
+        price_includes_gst: row.price_includes_gst !== null && row.price_includes_gst !== undefined ? Boolean(row.price_includes_gst) : undefined,
+        taxable_amount: row.taxable_amount !== null && row.taxable_amount !== undefined ? Number(row.taxable_amount) : undefined,
+        gst_amount: row.gst_amount !== null && row.gst_amount !== undefined ? Number(row.gst_amount) : undefined,
         lineTotal:
           row.line_total !== null && row.line_total !== undefined
             ? Number(row.line_total)

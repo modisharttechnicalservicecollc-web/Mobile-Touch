@@ -123,7 +123,7 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
         let q = supabaseAdmin
           .from("sales")
           .select(
-            "id, branch_id, subtotal, discount_amount, grand_total, status, invoice_date, sale_items(product_id, quantity, selling_price, line_total, products(product_name, product_code, brand, category_id))"
+            "id, branch_id, subtotal, discount_amount, gst_enabled, gst_rate, gst_amount, grand_total, status, invoice_date, sale_items(product_id, quantity, selling_price, gst_rate, taxable_amount, gst_amount, line_total, products(product_name, product_code, brand, category_id))"
           )
           .eq("status", "completed")
           .gte("invoice_date", fromIso)

@@ -107,7 +107,7 @@ router.get("/:saleId/invoice", authenticate({ roles: ["owner", "admin", "staff"]
     const [itemsResult, branchResult, cashierResult, customerResult] = await Promise.all([
       supabaseAdmin
         .from("sale_items")
-        .select("id, product_id, quantity, selling_price, warranty_enabled, serial_number, serial_numbers, line_total, products(product_name, product_code, photo_path, compatible_models)")
+        .select("id, product_id, quantity, selling_price, warranty_enabled, serial_number, serial_numbers, gst_rate, price_includes_gst, taxable_amount, gst_amount, line_total, products(product_name, product_code, photo_path, compatible_models)")
         .eq("sale_id", sale.id)
         .order("id"),
       (async () => {

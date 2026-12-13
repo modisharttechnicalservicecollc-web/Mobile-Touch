@@ -130,47 +130,7 @@ function columnIndex(reference: string) {
 }
 
 export async function parseStockUpload(file: File): Promise<StockUploadRow[]> {
-  if (!file.name.toLowerCase().endsWith(".xlsx")) throw new Error("Please upload an Excel .xlsx file.");
-  const zip = await unzipXlsx(file);
-  const workbookText = await zip.read("xl/workbook.xml");
-  const relsText = await zip.read("xl/_rels/workbook.xml.rels");
-  if (!workbookText || !relsText) throw new Error("The workbook is missing its sheet information.");
-  const workbook = parseXml(workbookText, "sheet information");
-  const relationships = parseXml(relsText, "sheet links");
-  const sheet = Array.from(workbook.getElementsByTagNameNS("*", "sheet"))
-    .find((item) => item.getAttribute("name") === "Stock Upload")
-    || workbook.getElementsByTagNameNS("*", "sheet").item(0);
-  if (!sheet) throw new Error("The workbook does not contain a worksheet.");
-  const relationshipId = sheet.getAttribute("r:id") || sheet.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
-  const relationship = Array.from(relationships.getElementsByTagNameNS("*", "Relationship"))
-    .find((item) => item.getAttribute("Id") === relationshipId);
-  if (!relationship) throw new Error("The stock worksheet could not be located.");
-  const target = relationship.getAttribute("Target") || "";
-  const sheetPath = target.startsWith("/") ? target.slice(1) : `xl/${target.replace(/^\.\//, "")}`;
-  const sheetText = await zip.read(sheetPath);
-  if (!sheetText) throw new Error("The stock worksheet is empty or missing.");
-  const worksheet = parseXml(sheetText, "stock worksheet");
-  const sharedText = await zip.read("xl/sharedStrings.xml");
-  const shared = sharedText
-    ? Array.from(parseXml(sharedText, "shared strings").getElementsByTagNameNS("*", "si"))
-      .map((item) => Array.from(item.getElementsByTagNameNS("*", "t")).map((node) => node.textContent || "").join(""))
-    : [];
-  const rows = Array.from(worksheet.getElementsByTagNameNS("*", "row"));
-  const matrix = rows.map((row) => {
-    const values: string[] = [];
-    for (const cell of Array.from(row.getElementsByTagNameNS("*", "c"))) {
-      const index = columnIndex(cell.getAttribute("r") || "A");
-      const type = cell.getAttribute("t");
-      let value: string;
-      if (type === "inlineStr") value = Array.from(cell.getElementsByTagNameNS("*", "t")).map((node) => node.textContent || "").join("");
-      else {
-        const raw = cell.getElementsByTagNameNS("*", "v").item(0)?.textContent || "";
-        value = type === "s" ? shared[Number(raw)] || "" : raw;
-      }
-      values[index] = value;
-    }
-    return values;
-  });
+  const matrix = await readXlsxSheetMatrix(file, "Stock Upload");
   const headers = (matrix[0] || []).map((value) => value.trim().toLowerCase());
   const required = ["product code", "barcode", "branch code", "quantity to add", "reason (optional)"];
   const positions = required.map((header) => headers.indexOf(header));
@@ -189,5 +149,125 @@ export async function parseStockUpload(file: File): Promise<StockUploadRow[]> {
       quantity_to_add: quantity,
       reason: String(row[reasonColumn] || "").trim(),
     }];
+  });
+}
+
+export type ProductGstTemplateRow = {
+  product_code: string;
+  barcode: string | null;
+  product_name: string;
+  selling_price: number;
+  gst_rate: number;
+  price_includes_gst: boolean;
+};
+
+export type ProductGstUploadRow = {
+  product_code: string;
+  gst_rate: number;
+  price_includes_gst: boolean;
+};
+
+export function downloadProductGstTemplate(products: ProductGstTemplateRow[]) {
+  const sheets: XlsxSheet[] = [
+    {
+      name: "Products GST",
+      rows: [
+        ["Product Code", "Barcode", "Product Name", "Selling Price", "GST Rate (%)", "Price Includes GST"],
+        ...products.map((p) => [
+          p.product_code,
+          p.barcode || "",
+          p.product_name,
+          Number(p.selling_price || 0),
+          Number(p.gst_rate ?? 18),
+          p.price_includes_gst !== false ? "YES" : "NO",
+        ]),
+      ],
+    },
+    {
+      name: "Instructions",
+      rows: [
+        ["MOBILE TOUCH - PRODUCT GST IMPORT / EXPORT"],
+        ["1. Keep the Products GST sheet headers unchanged."],
+        ["2. Allowed GST Rate (%) values: 0, 5, 12, 18, 28."],
+        ["3. Price Includes GST: enter YES (MRP inclusive) or NO (+GST exclusive)."],
+        ["4. Keep Product Code unchanged; upload the saved .xlsx to bulk update GST settings."],
+      ],
+    },
+  ];
+  downloadXlsxWorkbook(sheets, "Mobile_Touch_Products_GST.xlsx");
+}
+
+export async function parseProductGstUpload(file: File): Promise<ProductGstUploadRow[]> {
+  const matrix = await readXlsxSheetMatrix(file, "Products GST");
+  const headers = (matrix[0] || []).map((value) => value.trim().toLowerCase());
+  const codeCol = headers.indexOf("product code");
+  const rateCol = headers.indexOf("gst rate (%)");
+  const inclCol = headers.indexOf("price includes gst");
+  if (codeCol < 0 || rateCol < 0 || inclCol < 0) {
+    throw new Error("Required columns (Product Code, GST Rate (%), Price Includes GST) are missing.");
+  }
+
+  const parsed: ProductGstUploadRow[] = [];
+  for (let i = 1; i < matrix.length; i += 1) {
+    const row = matrix[i] || [];
+    const code = String(row[codeCol] || "").trim();
+    if (!code) continue;
+    const rateRaw = String(row[rateCol] ?? "").trim();
+    const rate = Number(rateRaw);
+    if (![0, 5, 12, 18, 28].includes(rate)) {
+      throw new Error(`Row ${i + 1} (${code}): GST Rate (%) must be 0, 5, 12, 18, or 28.`);
+    }
+    const inclRaw = String(row[inclCol] ?? "").trim().toLowerCase();
+    const includesGst = !["no", "false", "0", "n"].includes(inclRaw);
+    parsed.push({
+      product_code: code,
+      gst_rate: rate,
+      price_includes_gst: includesGst,
+    });
+  }
+  return parsed;
+}
+
+async function readXlsxSheetMatrix(file: File, preferredSheetName: string): Promise<string[][]> {
+  if (!file.name.toLowerCase().endsWith(".xlsx")) throw new Error("Please upload an Excel .xlsx file.");
+  const zip = await unzipXlsx(file);
+  const workbookText = await zip.read("xl/workbook.xml");
+  const relsText = await zip.read("xl/_rels/workbook.xml.rels");
+  if (!workbookText || !relsText) throw new Error("The workbook is missing its sheet information.");
+  const workbook = parseXml(workbookText, "sheet information");
+  const relationships = parseXml(relsText, "sheet links");
+  const sheet = Array.from(workbook.getElementsByTagNameNS("*", "sheet"))
+    .find((item) => item.getAttribute("name") === preferredSheetName)
+    || workbook.getElementsByTagNameNS("*", "sheet").item(0);
+  if (!sheet) throw new Error("The workbook does not contain a worksheet.");
+  const relationshipId = sheet.getAttribute("r:id") || sheet.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+  const relationship = Array.from(relationships.getElementsByTagNameNS("*", "Relationship"))
+    .find((item) => item.getAttribute("Id") === relationshipId);
+  if (!relationship) throw new Error("The worksheet could not be located.");
+  const target = relationship.getAttribute("Target") || "";
+  const sheetPath = target.startsWith("/") ? target.slice(1) : `xl/${target.replace(/^\.\//, "")}`;
+  const sheetText = await zip.read(sheetPath);
+  if (!sheetText) throw new Error("The worksheet is empty or missing.");
+  const worksheet = parseXml(sheetText, "worksheet");
+  const sharedText = await zip.read("xl/sharedStrings.xml");
+  const shared = sharedText
+    ? Array.from(parseXml(sharedText, "shared strings").getElementsByTagNameNS("*", "si"))
+      .map((item) => Array.from(item.getElementsByTagNameNS("*", "t")).map((node) => node.textContent || "").join(""))
+    : [];
+  const rows = Array.from(worksheet.getElementsByTagNameNS("*", "row"));
+  return rows.map((row) => {
+    const values: string[] = [];
+    for (const cell of Array.from(row.getElementsByTagNameNS("*", "c"))) {
+      const index = columnIndex(cell.getAttribute("r") || "A");
+      const type = cell.getAttribute("t");
+      let value: string;
+      if (type === "inlineStr") value = Array.from(cell.getElementsByTagNameNS("*", "t")).map((node) => node.textContent || "").join("");
+      else {
+        const raw = cell.getElementsByTagNameNS("*", "v").item(0)?.textContent || "";
+        value = type === "s" ? shared[Number(raw)] || "" : raw;
+      }
+      values[index] = value;
+    }
+    return values;
   });
 }

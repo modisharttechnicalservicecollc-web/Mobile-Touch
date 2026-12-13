@@ -36,6 +36,8 @@ async function loadNativeCatalog(profile, requestedBranchId) {
       `SELECT p.id, p.product_code AS code, p.barcode, p.product_name AS name,
               COALESCE(p.brand, '') AS brand, COALESCE(p.model, '') AS model,
               COALESCE(c.category_name, '') AS category, p.selling_price AS price,
+              COALESCE(p.gst_rate, 18)::numeric AS gst_rate,
+              COALESCE(p.price_includes_gst, true) AS price_includes_gst,
               COALESCE(bs.quantity, 0)::int AS stock
          FROM products p
          LEFT JOIN categories c ON c.id = p.category_id
@@ -120,7 +122,7 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
     const [productsResult, categoriesResult, selectedStockResult, allStockResult, invoiceBranchResult] = await Promise.all([
       supabaseAdmin
         .from("products")
-        .select("id, product_code, barcode, product_name, brand, model, compatible_models, photo_path, category_id, selling_price")
+        .select("id, product_code, barcode, product_name, brand, model, compatible_models, photo_path, category_id, selling_price, gst_rate, price_includes_gst")
         .eq("is_active", true)
         .order("product_name"),
       supabaseAdmin.from("categories").select("id, category_name"),
@@ -169,6 +171,8 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
       photo_url: item.photo_path ? photoUrls.get(item.photo_path) || null : null,
       category: categoryNames.get(item.category_id) || "",
       price: Number(item.selling_price),
+      gst_rate: Number(item.gst_rate ?? 18),
+      price_includes_gst: item.price_includes_gst !== false,
       stock: selectedStock.get(item.id) || 0,
     }));
 

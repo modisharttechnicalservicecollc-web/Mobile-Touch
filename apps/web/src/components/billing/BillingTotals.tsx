@@ -3,6 +3,7 @@ import {
   SALE_PAYMENT_METHODS,
   type SalePaymentMethod,
 } from "../../constants/paymentMethods";
+import type { GstRateSummaryRow } from "./types";
 import { ShinyButton } from "../ui/ShinyButton";
 
 const moneyInr = (value: number) =>
@@ -21,8 +22,10 @@ type BillingTotalsProps = {
   discountAmount: number;
   effectiveDiscountPercent: number;
   gstEnabled: boolean;
-  gstRate: string;
   gstAmount: number;
+  taxableTotal: number;
+  hasInclusiveItems: boolean;
+  rateSummary: GstRateSummaryRow[];
   paymentMethod: SalePaymentMethod;
   subtotal: number;
   finalTotal: number;
@@ -33,7 +36,6 @@ type BillingTotalsProps = {
   onApplyDiscount: () => void;
   onClearDiscount: () => void;
   onGstEnabledChange: (enabled: boolean) => void;
-  onGstRateChange: (rate: string) => void;
   onPaymentMethodChange: (method: SalePaymentMethod) => void;
   onSaveAndPrint: () => void;
 };
@@ -46,8 +48,10 @@ export function BillingTotals({
   discountAmount,
   effectiveDiscountPercent,
   gstEnabled,
-  gstRate,
   gstAmount,
+  taxableTotal,
+  hasInclusiveItems,
+  rateSummary,
   paymentMethod,
   subtotal,
   finalTotal,
@@ -58,7 +62,6 @@ export function BillingTotals({
   onApplyDiscount,
   onClearDiscount,
   onGstEnabledChange,
-  onGstRateChange,
   onPaymentMethodChange,
   onSaveAndPrint,
 }: BillingTotalsProps) {
@@ -107,39 +110,52 @@ export function BillingTotals({
       </div>
 
       <div className="gst-section">
-        <h3>GST</h3>
-
-        <label>
-          <input
-            type="checkbox"
-            checked={gstEnabled}
-            onChange={(e) => onGstEnabledChange(e.target.checked)}
-          />
-          Apply GST
-        </label>
-
-        {gstEnabled && (
-          <div>
-            <label>GST Rate (%)</label>
-            <input
-              type="number"
-              min="0"
-              max="100"
-              value={gstRate}
-              onChange={(e) => onGstRateChange(e.target.value)}
-            />
-          </div>
-        )}
+        <h3>Bill Tax Mode</h3>
+        <div className="segmented-control" role="group" aria-label="GST bill switch">
+          <button
+            type="button"
+            className={gstEnabled ? "active" : ""}
+            onClick={() => onGstEnabledChange(true)}
+          >
+            GST Bill
+          </button>
+          <button
+            type="button"
+            className={!gstEnabled ? "active" : ""}
+            onClick={() => onGstEnabledChange(false)}
+          >
+            Non-GST Bill
+          </button>
+        </div>
+        <small style={{ display: "block", marginTop: "6px", color: "var(--text-secondary)" }}>
+          {gstEnabled
+            ? "Uses each product's saved GST rate and inclusive/exclusive pricing."
+            : "Non-GST bill: no GST lines shown; customers pay listed product prices."}
+        </small>
       </div>
 
       <div className="bill-summary">
         <h3>Bill Summary</h3>
 
         <p>Subtotal: {moneyInr(subtotal)}</p>
-        <p>Discount: {moneyInr(discountAmount)}</p>
+        {discountAmount > 0 && <p>Discount: - {moneyInr(discountAmount)}</p>}
 
-        {gstEnabled && (
-          <p>GST ({gstRate}%): {moneyInr(gstAmount)}</p>
+        {gstEnabled && rateSummary.length > 0 && (
+          <div style={{ margin: "8px 0", fontSize: "12px", borderTop: "1px dashed var(--border-color)", paddingTop: "8px" }}>
+            <p style={{ margin: "0 0 4px" }}>Taxable Value: {moneyInr(taxableTotal)}</p>
+            {rateSummary.map((row) => (
+              <div key={row.rate} style={{ display: "flex", justifyContent: "space-between", gap: "8px", padding: "2px 0", color: "var(--text-secondary)" }}>
+                <span>GST {row.rate}% (CGST {row.cgstRate}% + SGST {row.sgstRate}%)</span>
+                <strong>{moneyInr(row.totalGst)}</strong>
+              </div>
+            ))}
+            <p style={{ margin: "4px 0 0" }}>Total GST: {moneyInr(gstAmount)}</p>
+            {hasInclusiveItems && (
+              <small style={{ display: "block", color: "var(--text-secondary)", marginTop: "2px" }}>
+                Prices inclusive of GST (MRP items)
+              </small>
+            )}
+          </div>
         )}
 
         <h2>Grand Total: {moneyInr(finalTotal)}</h2>

@@ -1,6 +1,7 @@
 import qrcode from "qrcode-generator";
 import { formatPaymentMethod } from "../../constants/paymentMethods";
 import { formatBusinessDateTime } from "../../lib/dateTime";
+import { groupGstSummaryRows } from "./billingMath";
 import type { CartItem, InvoiceBranch, SavedSaleTotals } from "./types";
 
 function extractInstagramHandle(url: string | null | undefined): string {
@@ -92,6 +93,44 @@ export function printInvoice({
   const printedDiscount = Number(serverTotals?.discount_amount ?? fallbackTotals.discountAmount);
   const printedGst = Number(serverTotals?.gst_amount ?? fallbackTotals.gstAmount);
   const printedGrandTotal = Number(serverTotals?.grand_total ?? fallbackTotals.finalTotal);
+  const gstItemsForSummary = cart
+    .filter(
+      (item) =>
+        item.taxable_amount !== undefined &&
+        item.gst_amount !== undefined &&
+        item.gst_rate !== undefined &&
+        Number(item.gst_rate) > 0
+    )
+    .map((item) => ({
+      gstRate: Number(item.gst_rate || 0),
+      taxableAmount: Number(item.taxable_amount || 0),
+      gstAmount: Number(item.gst_amount || 0),
+    }));
+  const rateSummary = gstEnabled ? groupGstSummaryRows(gstItemsForSummary) : [];
+  const hasInclusiveItems =
+    gstEnabled && cart.some((item) => item.price_includes_gst === true);
+  const thermalGstSummaryHtml =
+    gstEnabled && rateSummary.length > 0
+      ? `<div class="rule"></div><div style="font-size:7.5pt"><strong>GST Summary</strong><table style="margin-top:2px;font-size:7pt"><thead><tr><th>Rate</th><th>Taxable</th><th>CGST</th><th>SGST</th></tr></thead><tbody>${rateSummary
+          .map(
+            (r) =>
+              `<tr><td>${r.rate}%</td><td>${r.taxableAmount.toFixed(2)}</td><td>${r.cgstAmount.toFixed(2)} (${r.cgstRate}%)</td><td>${r.sgstAmount.toFixed(2)} (${r.sgstRate}%)</td></tr>`
+          )
+          .join("")}</tbody></table>${
+          hasInclusiveItems ? `<p style="margin:3px 0 0;font-size:7pt">Prices inclusive of GST</p>` : ""
+        }</div>`
+      : "";
+  const pageGstSummaryHtml =
+    gstEnabled && rateSummary.length > 0
+      ? `<div style="margin-top:10px"><strong style="font-size:8pt">GST Summary</strong><table><thead><tr><th>GST %</th><th>Taxable Value</th><th>CGST %</th><th>CGST (₹)</th><th>SGST %</th><th>SGST (₹)</th><th>Total GST</th></tr></thead><tbody>${rateSummary
+          .map(
+            (r) =>
+              `<tr><td>${r.rate}%</td><td>₹${r.taxableAmount.toFixed(2)}</td><td>${r.cgstRate}%</td><td>₹${r.cgstAmount.toFixed(2)}</td><td>${r.sgstRate}%</td><td>₹${r.sgstAmount.toFixed(2)}</td><td>₹${r.totalGst.toFixed(2)}</td></tr>`
+          )
+          .join("")}</tbody></table>${
+          hasInclusiveItems ? `<p style="margin:4px 0 0;font-size:7.5pt;color:#526277">Prices inclusive of GST</p>` : ""
+        }</div>`
+      : "";
   const safeCustomerName = escapeHtml(customerName);
   const safeCustomerMobile = escapeHtml(customerMobile);
   const safeAddress = escapeHtml(address || "-");
@@ -232,9 +271,10 @@ export function printInvoice({
         <div class="totals">
           <div><span>Subtotal</span><span>₹${printedSubtotal.toFixed(2)}</span></div>
           <div><span>Discount</span><span>- ₹${printedDiscount.toFixed(2)}</span></div>
-          ${gstEnabled ? `<div><span>${escapeHtml(gstLabel || `GST (${Number(gstRate)}%)`)}</span><span>₹${printedGst.toFixed(2)}</span></div>` : ""}
+          ${gstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><span>₹${printedGst.toFixed(2)}</span></div>` : ""}
           <div class="grand"><span>TOTAL</span><span>₹${printedGrandTotal.toFixed(2)}</span></div>
         </div>
+        ${thermalGstSummaryHtml}
         ${settings.footer ? `<div class="footer">${escapeHtml(settings.footer)}</div>` : ""}
         ${thermalInstagramBlock}
       </main></body></html>`;
@@ -272,8 +312,9 @@ export function printInvoice({
         <section class="details"><div><strong>Bill To</strong><br>${safeCustomerName}<br>Mobile: ${safeCustomerMobile}<br>Address: ${safeAddress}</div><div class="billed-by"><strong>Billed by</strong><br>${safeCashierName}</div></section>
         <table><thead><tr><th>Product</th><th>Qty</th><th>Rate</th><th>Amount</th>${warrantyHeading}</tr></thead><tbody>${rows}</tbody></table>
         <div class="totals"><div><span>Subtotal</span><strong>₹${printedSubtotal.toFixed(2)}</strong></div><div><span>Discount</span><strong>- ₹${printedDiscount.toFixed(2)}</strong></div>
-          ${gstEnabled ? `<div><span>${escapeHtml(gstLabel || `GST (${Number(gstRate)}%)`)}</span><strong>₹${printedGst.toFixed(2)}</strong></div>` : ""}
+          ${gstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><strong>₹${printedGst.toFixed(2)}</strong></div>` : ""}
           <div class="grand"><span>Total</span><strong>₹${printedGrandTotal.toFixed(2)}</strong></div></div>
+        ${pageGstSummaryHtml}
         ${warrantyTerms}
         ${settings.footer ? `<footer class="footer">${escapeHtml(settings.footer)}</footer>` : ""}
         ${pageInstagramBlock}
