@@ -62,6 +62,19 @@ function normalizeInstagramUrl(input) {
   return trimmed;
 }
 
+function legacyHandleToInstagramUrl(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\/(www\.)?instagram\.com\//i.test(trimmed)) {
+    const https = trimmed.replace(/^http:\/\//i, "https://");
+    return INSTAGRAM_URL_RE.test(https) ? https : null;
+  }
+  const handle = trimmed.replace(/^@+/, "").replace(/^\/+/, "").split(/[/?#]/)[0]?.trim();
+  if (!handle) return null;
+  const candidate = `https://www.instagram.com/${handle}`;
+  return INSTAGRAM_URL_RE.test(candidate) ? candidate : null;
+}
+
 function normalizeMonthlyTarget(input) {
   if (input === null || input === undefined || input === "") return null;
   const num = Number(input);
@@ -122,6 +135,11 @@ router.get("/", authenticate({ roles: ["owner", "admin"] }), async (req, res) =>
     const { data: branches, error } = await branchQuery;
     if (error) throw error;
 
+    const normalizedBranches = (branches || []).map((b) => ({
+      ...b,
+      instagram_url: b.instagram_url || legacyHandleToInstagramUrl(b.social_media?.instagram),
+    }));
+
     return sendSuccess(res, {
       message: "Settings loaded.",
       data: {
@@ -131,7 +149,7 @@ router.get("/", authenticate({ roles: ["owner", "admin"] }), async (req, res) =>
           branch_id: req.profile.branch_id,
           email: req.user.email || null,
         },
-        branches: branches || [],
+        branches: normalizedBranches,
       },
     });
   } catch (error) {

@@ -144,6 +144,7 @@ function AppShell() {
   const [authLoading, setAuthLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
   const [accessError, setAccessError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
 
   const [branding, setBranding] = useState<BrandingInfo>(DEFAULT_BRANDING);
   const [theme, setTheme] = useState<"light" | "dark">(() => {
@@ -255,13 +256,28 @@ function AppShell() {
         setProfile(null);
         setProfileLoading(false);
       } else if (transition.action === "new_sign_in") {
+        setAuthNotice("");
         setProfileLoading(true);
       }
     });
 
+    const handleAuthExpired = (event: Event) => {
+      if (!mounted) return;
+      const custom = event as CustomEvent<string>;
+      verifiedUserIdRef.current = null;
+      currentUserIdRef.current = null;
+      sessionTokenRef.current = null;
+      setAuthNotice(custom.detail || "Your session expired, please sign in again.");
+      setProfile(null);
+      setSession(null);
+      setProfileLoading(false);
+    };
+    window.addEventListener("mt-auth-expired", handleAuthExpired);
+
     return () => {
       mounted = false;
       subscription.unsubscribe();
+      window.removeEventListener("mt-auth-expired", handleAuthExpired);
     };
   }, []);
 
@@ -320,7 +336,17 @@ function AppShell() {
         setProfileLoading(false);
       } catch (err) {
         if (!activeEffect || isSigningOut) return;
-        const apiErr = err as Error & { status?: number };
+        const apiErr = err as Error & { status?: number; isAuthError?: boolean };
+        if (apiErr.status === 401 || apiErr.isAuthError) {
+          isSigningOut = true;
+          verifiedUserIdRef.current = null;
+          setAuthNotice("Your session expired, please sign in again.");
+          setProfile(null);
+          setSession(null);
+          setProfileLoading(false);
+          await supabase.auth.signOut().catch(() => {});
+          return;
+        }
         if (apiErr.status === 403) {
           isSigningOut = true;
           verifiedUserIdRef.current = null;
@@ -507,7 +533,7 @@ function AppShell() {
     }
 
     if (!session) {
-      return <Auth branding={branding} />;
+      return <Auth branding={branding} sessionNotice={authNotice} />;
     }
 
     if (profileLoading) {

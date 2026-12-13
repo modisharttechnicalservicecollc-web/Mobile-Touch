@@ -514,6 +514,12 @@ test("GET /api/dashboard returns 200 for both owner and admin with monthlySalesT
       order() { return this; },
       range() { return this; },
       limit() { return this; },
+      in() { return this; },
+      neq() { return this; },
+      is() { return this; },
+      or() { return this; },
+      not() { return this; },
+      maybeSingle: async () => ({ data: null, error: null }),
       then(resolve) {
         if (table === "branches") {
           return resolve({
@@ -566,6 +572,164 @@ test("GET /api/dashboard returns 200 for both owner and admin with monthlySalesT
     assert.equal(adminRes.status, 200);
     assert.equal(adminRes.j.data.todayGrossProfit, null);
     assert.equal(adminRes.j.data.monthlySalesTarget.target, 100000);
+  } finally {
+    await new Promise((r) => server.close(r));
+    supabaseAdmin.auth.getUser = origAuth;
+    supabaseAdmin.from = origFrom;
+  }
+});
+
+test("GET /api/dashboard counts 00:30 IST and 23:30 IST bills in today KPIs for admin & owner and treats 0 target as null", async () => {
+  const express = require("express");
+  const http = require("http");
+  const supabaseAdmin = require("../supabase");
+  const { getBusinessDayBounds } = require("../utils/businessTime");
+  const { shiftDate } = require("../utils/dashboardMetrics");
+
+  const origAuth = supabaseAdmin.auth.getUser;
+  const origFrom = supabaseAdmin.from;
+
+  const todayIst = getBusinessDayBounds().date;
+  const yesterdayIst = shiftDate(todayIst, -1);
+  const bill0030 = `${todayIst}T00:30:00+05:30`;
+  const bill2330 = `${todayIst}T23:30:00+05:30`;
+  const billYesterday2330 = `${yesterdayIst}T23:30:00+05:30`;
+
+  const allSales = [
+    {
+      id: "s-0030",
+      branch_id: "b1",
+      subtotal: 1000,
+      discount_amount: 0,
+      grand_total: 1000,
+      payment_method: "cash",
+      status: "completed",
+      invoice_date: bill0030,
+      sale_items: [{ product_id: "p1", quantity: 1, selling_price: 1000, line_total: 1000, products: { product_code: "P1", product_name: "Case" } }],
+    },
+    {
+      id: "s-2330",
+      branch_id: "b1",
+      subtotal: 2500,
+      discount_amount: 0,
+      grand_total: 2500,
+      payment_method: "upi",
+      status: "completed",
+      invoice_date: bill2330,
+      sale_items: [{ product_id: "p1", quantity: 1, selling_price: 2500, line_total: 2500, products: { product_code: "P1", product_name: "Case" } }],
+    },
+    {
+      id: "s-yest",
+      branch_id: "b1",
+      subtotal: 999,
+      discount_amount: 0,
+      grand_total: 999,
+      payment_method: "cash",
+      status: "completed",
+      invoice_date: billYesterday2330,
+      sale_items: [{ product_id: "p1", quantity: 1, selling_price: 999, line_total: 999, products: { product_code: "P1", product_name: "Case" } }],
+    },
+  ];
+
+  let currentRole = "admin";
+  supabaseAdmin.auth.getUser = async () => ({
+    data: { user: { id: "user-1", email: "user@example.com" } },
+    error: null,
+  });
+  supabaseAdmin.from = (table) => {
+    if (table === "profiles") {
+      return {
+        select() { return this; },
+        eq() { return this; },
+        single: async () => ({
+          data: { id: "user-1", role: currentRole, branch_id: "b1", is_active: true },
+          error: null,
+        }),
+      };
+    }
+    const filters = { branchId: null, gteDate: null, ltDate: null };
+    return {
+      select() { return this; },
+      eq(col, val) {
+        if (col === "branch_id") filters.branchId = val;
+        return this;
+      },
+      gte(col, val) {
+        if (col === "invoice_date") filters.gteDate = Date.parse(val);
+        return this;
+      },
+      lt(col, val) {
+        if (col === "invoice_date") filters.ltDate = Date.parse(val);
+        return this;
+      },
+      order() { return this; },
+      range() { return this; },
+      limit() { return this; },
+      in() { return this; },
+      neq() { return this; },
+      is() { return this; },
+      or() { return this; },
+      not() { return this; },
+      maybeSingle: async () => ({ data: null, error: null }),
+      then(resolve) {
+        if (table === "branches") {
+          return resolve({
+            data: [
+              { id: "b1", branch_code: "BR1", branch_name: "Main", monthly_sales_target: 0 },
+              { id: "b2", branch_code: "BR2", branch_name: "Two", monthly_sales_target: 50000 },
+            ],
+            error: null,
+          });
+        }
+        if (table === "sales") {
+          const rows = allSales.filter((row) => {
+            if (filters.branchId && row.branch_id !== filters.branchId) return false;
+            const t = Date.parse(row.invoice_date);
+            if (filters.gteDate !== null && t < filters.gteDate) return false;
+            if (filters.ltDate !== null && t >= filters.ltDate) return false;
+            return true;
+          });
+          return resolve({ data: rows, error: null });
+        }
+        return resolve({ data: [], count: 0, error: null });
+      },
+    };
+  };
+
+  delete require.cache[require.resolve("../routes/dashboard")];
+  const dashboardRouter = require("../routes/dashboard");
+  const app = express();
+  app.use("/api/dashboard", dashboardRouter);
+
+  const server = http.createServer(app);
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address();
+
+  try {
+    const adminRes = await fetch(`http://127.0.0.1:${port}/api/dashboard`, {
+      headers: { Authorization: "Bearer tok" },
+    }).then((r) => r.json());
+    assert.equal(adminRes.success, true, JSON.stringify(adminRes));
+    assert.equal(adminRes.data.todaySales, 3500);
+    assert.equal(adminRes.data.todayBills, 2);
+    assert.equal(adminRes.data.todayCashCollected, 1000);
+    assert.equal(adminRes.data.paymentSplit.cash, 1000);
+    assert.equal(adminRes.data.paymentSplit.upi, 2500);
+    assert.equal(adminRes.data.kpiSparklines.sales[adminRes.data.kpiSparklines.sales.length - 1], 3500);
+    assert.equal(adminRes.data.monthlySalesTarget.target, null);
+
+    currentRole = "owner";
+    const ownerAllRes = await fetch(`http://127.0.0.1:${port}/api/dashboard`, {
+      headers: { Authorization: "Bearer tok" },
+    }).then((r) => r.json());
+    assert.equal(ownerAllRes.data.todaySales, 3500);
+    assert.equal(ownerAllRes.data.monthlySalesTarget.target, 50000);
+
+    const ownerBr1Res = await fetch(`http://127.0.0.1:${port}/api/dashboard?branch_id=b1`, {
+      headers: { Authorization: "Bearer tok" },
+    }).then((r) => r.json());
+    assert.equal(ownerBr1Res.data.todaySales, 3500);
+    assert.equal(ownerBr1Res.data.monthlySalesTarget.target, null);
   } finally {
     await new Promise((r) => server.close(r));
     supabaseAdmin.auth.getUser = origAuth;

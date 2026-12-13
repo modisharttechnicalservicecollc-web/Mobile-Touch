@@ -361,7 +361,13 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
     let monthlyTargetAmount = null;
     if (branchFilter) {
       const matched = activeBranches.find((b) => b.id === branchFilter);
-      if (matched && matched.monthly_sales_target !== null && matched.monthly_sales_target !== undefined) {
+      if (
+        matched &&
+        matched.monthly_sales_target !== null &&
+        matched.monthly_sales_target !== undefined &&
+        Number.isFinite(Number(matched.monthly_sales_target)) &&
+        Number(matched.monthly_sales_target) > 0
+      ) {
         monthlyTargetAmount = Number(matched.monthly_sales_target);
       }
     } else {

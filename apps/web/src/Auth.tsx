@@ -25,8 +25,10 @@ function friendlyAuthError(err: unknown): string {
 
 export default function Auth({
   branding = DEFAULT_BRANDING,
+  sessionNotice = "",
 }: {
   branding?: BrandingInfo;
+  sessionNotice?: string;
 }) {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -43,7 +45,7 @@ export default function Auth({
   const [forgotSubmitting, setForgotSubmitting] = useState(false);
   const [forgotMessage, setForgotMessage] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(sessionNotice);
 
   async function handleForgotSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

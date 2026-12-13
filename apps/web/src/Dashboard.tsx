@@ -31,14 +31,15 @@ function AnimatedKpiValue({
   const [animatedValue, setAnimatedValue] = useState<number | null>(null);
 
   useEffect(() => {
-    if (hasAnimatedRef.current) return;
-    hasAnimatedRef.current = true;
-
     const prefersReducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-    if (prefersReducedMotion || target === 0) return;
+    if (hasAnimatedRef.current || prefersReducedMotion || target === 0) {
+      setAnimatedValue(null);
+      return;
+    }
+    hasAnimatedRef.current = true;
 
     const durationMs = 480;
     let rafId = 0;
@@ -58,7 +59,10 @@ function AnimatedKpiValue({
     };
 
     rafId = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(rafId);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      setAnimatedValue(null);
+    };
   }, [target]);
 
   return <h2>{format(animatedValue ?? target)}</h2>;
@@ -293,6 +297,7 @@ export default function Dashboard({
           excludedProfitItemCount: Number(result.excludedProfitItemCount || 0),
           yesterdayComparison: result.yesterdayComparison || initialData.yesterdayComparison,
           paymentSplit: result.paymentSplit || initialData.paymentSplit,
+          monthlySalesTarget: result.monthlySalesTarget,
           kpiSparklines: result.kpiSparklines || initialData.kpiSparklines,
           topProducts: result.topProducts || initialData.topProducts,
           salesVsProfit: result.salesVsProfit || [],
@@ -488,7 +493,14 @@ export default function Dashboard({
             <button
               type="button"
               className="monthly-target-btn"
-              onClick={() => onNavigate("Settings")}
+              onClick={() => {
+                try {
+                  sessionStorage.setItem("mt_tab_settings", "branches");
+                } catch {
+                  // ignore storage restrictions
+                }
+                onNavigate("Settings");
+              }}
             >
               Set a monthly target
             </button>

@@ -67,6 +67,16 @@ const DEFAULT_INVOICE_SETTINGS: InvoiceSettings = {
   theme_color: "#243e70",
 };
 
+function legacyHandleToInstagramUrl(raw?: string | null): string {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\/(www\.)?instagram\.com\//i.test(trimmed)) {
+    return trimmed.replace(/^http:\/\//i, "https://");
+  }
+  const handle = trimmed.replace(/^@+/, "").replace(/^\/+/, "").split(/[/?#]/)[0]?.trim();
+  return handle ? `https://www.instagram.com/${handle}` : "";
+}
+
 function formFromBranch(branch: Branch): BranchForm {
   return {
     branch_name: branch.branch_name || "",
@@ -84,7 +94,7 @@ function formFromBranch(branch: Branch): BranchForm {
       branch.monthly_sales_target !== null && branch.monthly_sales_target !== undefined
         ? String(branch.monthly_sales_target)
         : "",
-    instagram_url: branch.instagram_url || "",
+    instagram_url: branch.instagram_url || legacyHandleToInstagramUrl(branch.social_media?.instagram),
   };
 }
 
@@ -235,6 +245,10 @@ export default function Settings({
         body: JSON.stringify({
           branch_id: selectedBranch,
           ...branchForm,
+          social_media: {
+            ...branchForm.social_media,
+            instagram: "",
+          },
           monthly_sales_target:
             branchForm.monthly_sales_target.trim() === ""
               ? null
@@ -268,6 +282,7 @@ export default function Settings({
         phone: branchForm.phone || null,
         gst_number: branchForm.gst_number || null,
         logo_url: branchForm.logo_url || null,
+        instagram_url: branchForm.instagram_url.trim() || null,
         social_media: branchForm.social_media,
         invoice_settings: branchForm.invoice_settings,
       },
@@ -503,7 +518,6 @@ export default function Settings({
                   </label>
                 )}
                 <label>WhatsApp<input maxLength={100} value={branchForm.social_media.whatsapp} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, whatsapp: event.target.value } })} placeholder="Phone number or WhatsApp link" /></label>
-                <label>Instagram<input maxLength={100} value={branchForm.social_media.instagram} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, instagram: event.target.value } })} placeholder="Instagram handle" /></label>
                 {profile.role === "owner" && (
                   <label>
                     Instagram page link
