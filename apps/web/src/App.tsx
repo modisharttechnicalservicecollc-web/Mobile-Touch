@@ -169,6 +169,7 @@ function AppShell() {
     }
   });
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [auditInitialAction, setAuditInitialAction] = useState("");
 
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<string>(() => readStoredOwnerBranch());
@@ -512,7 +513,13 @@ function AppShell() {
   }, [active, breadcrumbSub]);
 
   const handleNavigate = useCallback((page: string) => {
-    setActive(page);
+    if (page === "Audit Logs:gst_override") {
+      setAuditInitialAction("gst_override");
+      setActive("Audit Logs");
+    } else {
+      setAuditInitialAction("");
+      setActive(page);
+    }
     setBreadcrumbSub("");
     setSidebarOpen(false);
     setSearchOpen(false);
@@ -933,7 +940,7 @@ function AppShell() {
               ) : active === "Accounting" && profile.role === "owner" ? (
                 <Accounting />
               ) : active === "Audit Logs" && profile.role === "owner" ? (
-                <AuditLogs />
+                <AuditLogs initialAction={auditInitialAction} />
               ) : active === "Sales Reports" ? (
                 <SalesReports
                   role={profile.role}

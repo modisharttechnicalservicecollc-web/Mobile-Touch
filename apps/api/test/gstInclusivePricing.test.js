@@ -154,7 +154,7 @@ test("Product and bulk GST schemas validate allowed GST rates (0, 5, 12, 18, 28)
   assert.equal(validBulk.items.length, 1);
 });
 
-test("POST /api/sales rejects staff GST override (403) and passes owner override to RPC", async () => {
+test("POST /api/sales accepts staff & owner GST overrides, rejects invalid rate/mode, and forwards to RPC", async () => {
   const express = require("express");
   const http = require("http");
   const supabaseAdmin = require("../supabase");
@@ -235,8 +235,35 @@ test("POST /api/sales rejects staff GST override (403) and passes owner override
       headers: { Authorization: "Bearer tok", "Content-Type": "application/json" },
       body,
     }).then((r) => r.json().then((j) => ({ status: r.status, j })));
-    assert.equal(staffRes.status, 403);
-    assert.equal(rpcArgs, null);
+    assert.equal(staffRes.status, 201);
+    assert.equal(rpcArgs.p_items[0].gst_mode_override, "exclusive");
+    assert.equal(rpcArgs.p_items[0].gst_rate_override, 18);
+
+    const invalidRateRes = await fetch(`http://127.0.0.1:${port}/api/sales`, {
+      method: "POST",
+      headers: { Authorization: "Bearer tok", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        branch_id: "11111111-1111-4111-8111-111111111111",
+        invoice_number: "PENDING",
+        payment_method: "cash",
+        gst_enabled: true,
+        items: [{ product_id: "22222222-2222-4222-8222-222222222222", quantity: 1, gst_rate_override: 15 }],
+      }),
+    }).then((r) => r.json().then((j) => ({ status: r.status, j })));
+    assert.equal(invalidRateRes.status, 400);
+
+    const invalidModeRes = await fetch(`http://127.0.0.1:${port}/api/sales`, {
+      method: "POST",
+      headers: { Authorization: "Bearer tok", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        branch_id: "11111111-1111-4111-8111-111111111111",
+        invoice_number: "PENDING",
+        payment_method: "cash",
+        gst_enabled: true,
+        items: [{ product_id: "22222222-2222-4222-8222-222222222222", quantity: 1, gst_mode_override: "bogus" }],
+      }),
+    }).then((r) => r.json().then((j) => ({ status: r.status, j })));
+    assert.equal(invalidModeRes.status, 400);
 
     currentRole = "owner";
     const ownerRes = await fetch(`http://127.0.0.1:${port}/api/sales`, {

@@ -166,6 +166,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
       purchaseCostResult,
       branchesResult,
       latestClosingResult,
+      gstChangesTodayResult,
     ] = await Promise.all([
       fetchPagedSales(
         from,
@@ -234,6 +235,22 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
         if (branchFilter) query = query.eq("branch_id", branchFilter);
         return query;
       })(),
+      profile.role === "owner"
+        ? (async () => {
+            try {
+              let query = supabaseAdmin
+                .from("audit_logs")
+                .select("id", { count: "exact", head: true })
+                .eq("action", "gst_override")
+                .gte("created_at", from)
+                .lte("created_at", to);
+              if (branchFilter) query = query.eq("branch_id", branchFilter);
+              return await query;
+            } catch {
+              return { count: 0, error: null };
+            }
+          })()
+        : Promise.resolve({ count: 0, error: null }),
     ]);
 
     const failed = [
@@ -426,6 +443,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
         outOfStockCount: outOfStockItems.length,
         lowStockCount: lowStockOnlyItems.length,
         lowStockItems: allLowStock.slice(0, 10),
+        gstChangesToday: isOwner ? Number(gstChangesTodayResult?.count ?? 0) : null,
       },
     });
   } catch (error) {

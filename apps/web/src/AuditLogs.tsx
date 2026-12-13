@@ -16,7 +16,7 @@ type AuditLogEntry = {
   created_at: string;
 };
 
-export default function AuditLogs() {
+export default function AuditLogs({ initialAction = "" }: { initialAction?: string }) {
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -24,7 +24,7 @@ export default function AuditLogs() {
 
   const [branchId, setBranchId] = useState("");
   const [userId, setUserId] = useState("");
-  const [action, setAction] = useState("");
+  const [action, setAction] = useState(initialAction);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
@@ -73,6 +73,16 @@ export default function AuditLogs() {
       setLoading(false);
     }
   }, [action, branchId, from, page, to, userId]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (initialAction) {
+        setAction(initialAction);
+        setPage(1);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [initialAction]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -137,6 +147,16 @@ export default function AuditLogs() {
               ))}
             </select>
           </label>
+          <button
+            type="button"
+            className={action === "gst_override" ? "module-primary" : "module-secondary"}
+            onClick={() => {
+              setAction((current) => (current === "gst_override" ? "" : "gst_override"));
+              setPage(1);
+            }}
+          >
+            GST changes
+          </button>
           <button
             type="button"
             className="module-secondary"
@@ -211,7 +231,26 @@ export default function AuditLogs() {
                         ) : null}
                       </td>
                       <td style={{ maxWidth: "360px" }}>
-                        {entry.details ? (
+                        {entry.action === "gst_override" && entry.details ? (
+                          <div style={{ fontSize: "12px", display: "grid", gap: "4px" }}>
+                            <div>
+                              <strong>Invoice:</strong>{" "}
+                              {String(entry.details.invoice_number || "—")}
+                            </div>
+                            {Array.isArray(entry.details.overrides) &&
+                              entry.details.overrides.map((ov, idx) => {
+                                const o = (ov || {}) as Record<string, unknown>;
+                                const prod = String(o.product_name || o.product_code || "Item");
+                                const fromText = `${o.from_rate ?? "?"}% ${o.from_mode ?? ""}`.trim();
+                                const toText = `${o.to_rate ?? "?"}% ${o.to_mode ?? ""}`.trim();
+                                return (
+                                  <div key={idx} style={{ color: "#334155" }}>
+                                    {prod}: {fromText} → <strong>{toText}</strong>
+                                  </div>
+                                );
+                              })}
+                          </div>
+                        ) : entry.details ? (
                           <pre
                             style={{
                               margin: 0,

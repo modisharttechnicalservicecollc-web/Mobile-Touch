@@ -408,7 +408,8 @@ export default function Billing({
     branches.find((b) => b.id === selectedBranch)?.gst_registration_type ||
     "regular";
   const effectiveGstEnabled = gstEnabled && branchGstType === "regular";
-  const canOverrideGst = userRole === "owner" || userRole === "admin";
+  const canOverrideGst =
+    userRole === "owner" || userRole === "admin" || userRole === "staff";
 
   const discountAmount = calculateDiscountAmount(
     subtotal,

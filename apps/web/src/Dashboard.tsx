@@ -165,6 +165,7 @@ type DashboardData = {
   outOfStockCount: number;
   lowStockCount: number;
   lowStockItems: LowStockItem[];
+  gstChangesToday?: number | null;
 };
 
 const initialData: DashboardData = {
@@ -476,6 +477,35 @@ export default function Dashboard({
           </div>
         ))}
       </div>
+
+      {role === "owner" && !loading && (
+        <div
+          className="dashboard-card"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            flexWrap: "wrap",
+            marginBottom: "16px",
+            padding: "12px 16px",
+          }}
+        >
+          <div>
+            <strong style={{ fontSize: "14px" }}>GST changes today</strong>
+            <span style={{ marginLeft: "10px", fontSize: "18px", fontWeight: 700, color: "var(--brand-primary, #2563eb)" }}>
+              {data.gstChangesToday ?? 0}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="view-all-link"
+            onClick={() => onNavigate("Audit Logs:gst_override")}
+          >
+            View GST changes →
+          </button>
+        </div>
+      )}
 
       {!loading && data.monthlySalesTarget && (
         data.monthlySalesTarget.target && data.monthlySalesTarget.target > 0 ? (
