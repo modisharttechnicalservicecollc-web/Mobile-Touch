@@ -167,6 +167,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
       branchesResult,
       latestClosingResult,
       gstChangesTodayResult,
+      pendingResetsResult,
     ] = await Promise.all([
       fetchPagedSales(
         from,
@@ -246,6 +247,20 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
                 .lte("created_at", to);
               if (branchFilter) query = query.eq("branch_id", branchFilter);
               return await query;
+            } catch {
+              return { count: 0, error: null };
+            }
+          })()
+        : Promise.resolve({ count: 0, error: null }),
+      profile.role === "owner"
+        ? (async () => {
+            try {
+              const sevenDaysAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+              return await supabaseAdmin
+                .from("password_reset_requests")
+                .select("id", { count: "exact", head: true })
+                .eq("status", "pending")
+                .gte("requested_at", sevenDaysAgoIso);
             } catch {
               return { count: 0, error: null };
             }
@@ -444,6 +459,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
         lowStockCount: lowStockOnlyItems.length,
         lowStockItems: allLowStock.slice(0, 10),
         gstChangesToday: isOwner ? Number(gstChangesTodayResult?.count ?? 0) : null,
+        pendingResetRequestsCount: isOwner ? Number(pendingResetsResult?.count ?? 0) : null,
       },
     });
   } catch (error) {

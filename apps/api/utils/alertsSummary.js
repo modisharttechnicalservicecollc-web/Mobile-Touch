@@ -47,7 +47,7 @@ function computeAlertsSummary({
     },
   ];
 
-  if (role === "owner") {
+  if (role === "owner" || role === "admin") {
     items.push({
       key: "password_reset_requests",
       label: "Password reset requests",

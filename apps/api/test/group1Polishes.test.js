@@ -28,8 +28,10 @@ test("computeAlertsSummary returns branch-scoped counts for owner/admin and hide
     pendingTransfersCount: 4,
     passwordResetRequestsCount: 2,
   });
-  assert.equal(adminSummary.totalCount, 10);
-  assert.equal(adminSummary.items.length, 4);
+  assert.equal(adminSummary.totalCount, 12);
+  assert.equal(adminSummary.items.length, 5);
+  assert.equal(adminSummary.items[4].key, "password_reset_requests");
+  assert.equal(adminSummary.items[4].count, 2);
   assert.equal(ownerSummary.items[0].key, "out_of_stock");
   assert.equal(ownerSummary.items[0].count, 2);
   assert.equal(ownerSummary.items[0].targetPage, "Inventory & Stock");

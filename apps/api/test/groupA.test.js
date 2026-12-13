@@ -233,7 +233,8 @@ test("GET /api/branding returns only shop_name, logo_url, theme_color; GET /api/
             return Promise.resolve({
               data: [
                 {
-                  branch_name: "Galaxy Mobile",
+                  branch_name: "MOBILE TOUCH -1",
+                  invoice_shop_name: "Galaxy Mobile",
                   logo_url: null,
                   address: "123 Secret St",
                   phone: "9999999999",

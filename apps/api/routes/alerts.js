@@ -97,13 +97,25 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"] }), async (req
         return q;
       })(),
       fetchEarlierUnclosedDaysCount(branchFilter, todayBounds.date, tz),
-      profile.role === "owner"
-        ? supabaseAdmin
-            .from("password_reset_requests")
-            .select("id", { count: "exact", head: true })
-            .eq("status", "pending")
-            .gte("requested_at", sevenDaysAgoIso)
-        : Promise.resolve({ count: 0, error: null }),
+      profile.role === "owner" || profile.role === "admin"
+        ? (async () => {
+            try {
+              let q = supabaseAdmin
+                .from("password_reset_requests")
+                .select("id, identifier, profile_id, branch_id, requested_at")
+                .eq("status", "pending")
+                .gte("requested_at", sevenDaysAgoIso)
+                .order("requested_at", { ascending: false })
+                .limit(20);
+              if (profile.role === "admin" && profile.branch_id) {
+                q = q.eq("branch_id", profile.branch_id);
+              }
+              return await q;
+            } catch {
+              return { data: [], error: null };
+            }
+          })()
+        : Promise.resolve({ data: [], error: null }),
     ]);
 
     if (stockRes.error) throw stockRes.error;
@@ -121,16 +133,52 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"] }), async (req
       }
     }
 
+    let passwordResetRequests = [];
+    if (!resetRes.error && Array.isArray(resetRes.data) && resetRes.data.length > 0) {
+      const rawRows = resetRes.data;
+      const pIds = [...new Set(rawRows.map((r) => r.profile_id).filter(Boolean))];
+      const bIds = [...new Set(rawRows.map((r) => r.branch_id).filter(Boolean))];
+      const [pRes, bRes] = await Promise.all([
+        pIds.length > 0
+          ? supabaseAdmin.from("profiles").select("id, full_name, role").in("id", pIds)
+          : Promise.resolve({ data: [] }),
+        bIds.length > 0
+          ? supabaseAdmin.from("branches").select("id, branch_name").in("id", bIds)
+          : Promise.resolve({ data: [] }),
+      ]);
+      const pMap = new Map((pRes.data || []).map((p) => [p.id, p]));
+      const bMap = new Map((bRes.data || []).map((b) => [b.id, b]));
+      passwordResetRequests = rawRows
+        .map((r) => {
+          const prof = r.profile_id ? pMap.get(r.profile_id) : null;
+          const br = r.branch_id ? bMap.get(r.branch_id) : null;
+          return {
+            id: r.id,
+            full_name: prof?.full_name || r.identifier,
+            role: prof?.role || "staff",
+            branch_name: br?.branch_name || "Unassigned",
+            requested_at: r.requested_at,
+          };
+        })
+        .filter((item) => profile.role === "owner" || item.role === "staff");
+    }
+    const resetCount = !resetRes.error && typeof resetRes.count === "number"
+      ? resetRes.count
+      : passwordResetRequests.length;
+
     const summary = computeAlertsSummary({
       role: profile.role,
       lowStockCount,
       outOfStockCount,
       unclosedCashDaysCount,
       pendingTransfersCount: transfersRes.count || 0,
-      passwordResetRequestsCount: resetRes.error ? 0 : resetRes.count || 0,
+      passwordResetRequestsCount: resetCount,
     });
 
-    return sendSuccess(res, { message: "Alerts loaded.", data: summary });
+    return sendSuccess(res, {
+      message: "Alerts loaded.",
+      data: { ...summary, passwordResetRequests },
+    });
   } catch (error) {
     return sendError(res, {
       status: 500,

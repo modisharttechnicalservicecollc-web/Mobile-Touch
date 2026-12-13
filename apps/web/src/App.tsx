@@ -135,7 +135,7 @@ const MENU_SECTIONS: MenuSection[] = [
   {
     section: "Admin",
     items: [
-      { name: "Staff & Users", label: "Staff", icon: <UserCog size={18} strokeWidth={1.9} />, roles: ["owner"] },
+      { name: "Staff & Users", label: "Staff", icon: <UserCog size={18} strokeWidth={1.9} />, roles: ["owner", "admin"] },
       { name: "Audit Logs", label: "Audit Log", icon: <ScrollText size={18} strokeWidth={1.9} />, roles: ["owner"] },
       { name: "Settings", label: "Settings", icon: <SettingsIcon size={18} strokeWidth={1.9} />, roles: ["owner", "admin"] },
     ],
@@ -195,7 +195,14 @@ function AppShell() {
       targetPage: string;
       severity: string;
     }>;
-  }>({ totalCount: 0, items: [] });
+    passwordResetRequests?: Array<{
+      id: string;
+      full_name: string;
+      role: string;
+      branch_name: string;
+      requested_at: string;
+    }>;
+  }>({ totalCount: 0, items: [], passwordResetRequests: [] });
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [breadcrumbSub, setBreadcrumbSub] = useState<string>("");
@@ -803,6 +810,19 @@ function AppShell() {
                         <strong>Alerts</strong>
                         <span>{alertsSummary.totalCount} active</span>
                       </div>
+                      {(alertsSummary.passwordResetRequests || []).map((reqItem) => (
+                        <button
+                          key={reqItem.id}
+                          type="button"
+                          className="alerts-dropdown-item"
+                          onClick={() => handleNavigate("Staff & Users")}
+                        >
+                          <span>
+                            Password reset requested: <strong>{reqItem.full_name}</strong> ({reqItem.role}, {reqItem.branch_name})
+                          </span>
+                          <span className="alerts-count-pill severity-warning">New</span>
+                        </button>
+                      ))}
                       {alertsSummary.items.map((item) => (
                         <button
                           key={item.key}
@@ -964,8 +984,9 @@ function AppShell() {
                   selectedBranchId={profile.role === "owner" ? selectedBranchId : undefined}
                   onSelectBranchId={profile.role === "owner" ? handleSelectBranch : undefined}
                 />
-              ) : active === "Staff & Users" && profile.role === "owner" ? (
-                <StaffUsers />
+              ) : active === "Staff & Users" &&
+                (profile.role === "owner" || profile.role === "admin") ? (
+                <StaffUsers accountRole={profile.role} />
               ) : active === "Settings" &&
                 (profile.role === "owner" || profile.role === "admin") ? (
                 <Settings

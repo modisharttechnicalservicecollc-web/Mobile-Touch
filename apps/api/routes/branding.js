@@ -21,8 +21,8 @@ router.get("/", async (req, res) => {
       return q;
     };
 
-    let { data, error } = await buildQuery("branch_name, logo_url, invoice_settings, instagram_url");
-    if (error && (error.code === "42703" || /instagram_url/i.test(error.message || ""))) {
+    let { data, error } = await buildQuery("branch_name, invoice_shop_name, logo_url, invoice_settings, instagram_url");
+    if (error && (error.code === "42703" || /instagram_url|invoice_shop_name/i.test(error.message || ""))) {
       ({ data, error } = await buildQuery("branch_name, logo_url, invoice_settings"));
     }
     if (error) throw error;
@@ -33,11 +33,15 @@ router.get("/", async (req, res) => {
       typeof rawTheme === "string" && /^#[0-9a-fA-F]{6}$/.test(rawTheme.trim())
         ? rawTheme.trim()
         : "#243e70";
+    const configuredShopName =
+      typeof branch?.invoice_shop_name === "string" && branch.invoice_shop_name.trim()
+        ? branch.invoice_shop_name.trim()
+        : "";
 
     return sendSuccess(res, {
       message: "Branding loaded.",
       data: {
-        shop_name: branch?.branch_name || "Mobile Touch",
+        shop_name: configuredShopName || "Mobile Touch",
         logo_url: branch?.logo_url || null,
         theme_color: themeColor,
         instagram_url: branch?.instagram_url || null,

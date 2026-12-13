@@ -166,6 +166,7 @@ type DashboardData = {
   lowStockCount: number;
   lowStockItems: LowStockItem[];
   gstChangesToday?: number | null;
+  pendingResetRequestsCount?: number | null;
 };
 
 const initialData: DashboardData = {
@@ -446,6 +447,16 @@ export default function Dashboard({
             >
               Cash variance ({data.alerts.latestCashVariance.closing_date}):{" "}
               {money(data.alerts.latestCashVariance.variance)}
+            </button>
+          )}
+          {role === "owner" && (data.pendingResetRequestsCount || 0) > 0 && (
+            <button
+              type="button"
+              className="live-alert-pill"
+              onClick={() => onNavigate("Staff & Users")}
+            >
+              {data.pendingResetRequestsCount} pending password reset
+              {data.pendingResetRequestsCount === 1 ? "" : "s"}
             </button>
           )}
         </div>

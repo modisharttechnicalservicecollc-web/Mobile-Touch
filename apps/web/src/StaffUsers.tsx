@@ -40,12 +40,21 @@ type PasswordResetRequestRow = {
   role: string | null;
   branch_name: string | null;
   requested_at: string;
+  resolved_at?: string | null;
+  resolved_by_name?: string | null;
 };
 
-export default function StaffUsers() {
+export default function StaffUsers({
+  accountRole = "owner",
+}: {
+  accountRole?: "owner" | "admin";
+}) {
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [resetRequests, setResetRequests] = useState<PasswordResetRequestRow[]>([]);
+  const [resolvedResetRequests, setResolvedResetRequests] = useState<PasswordResetRequestRow[]>([]);
+  const [resetTarget, setResetTarget] = useState<PasswordResetRequestRow | null>(null);
+  const [newResetPassword, setNewResetPassword] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -69,18 +78,25 @@ export default function StaffUsers() {
 
     try {
       const [result, resetsResult] = await Promise.all([
+        accountRole === "owner"
+          ? apiFetch<{
+              users: UserAccount[];
+              branches: Branch[];
+            }>(`/api/staff?include_inactive=${showInactive}`)
+          : Promise.resolve({ users: [], branches: [] }),
         apiFetch<{
-          users: UserAccount[];
-          branches: Branch[];
-        }>(`/api/staff?include_inactive=${showInactive}`),
-        apiFetch<{ requests: PasswordResetRequestRow[] }>(
-          "/api/auth/password-reset/requests"
-        ).catch(() => ({ requests: [] })),
+          requests: PasswordResetRequestRow[];
+          resolved_requests?: PasswordResetRequestRow[];
+        }>("/api/auth/password-reset/requests").catch(() => ({
+          requests: [],
+          resolved_requests: [],
+        })),
       ]);
 
       setUsers(result.users || []);
       setBranches(result.branches || []);
       setResetRequests(resetsResult.requests || []);
+      setResolvedResetRequests(resetsResult.resolved_requests || []);
 
       if (!branchId && result.branches?.length) {
         setBranchId(result.branches[0].id);
@@ -92,7 +108,7 @@ export default function StaffUsers() {
     } finally {
       setLoading(false);
     }
-  }, [showInactive, branchId]);
+  }, [accountRole, showInactive, branchId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -101,16 +117,48 @@ export default function StaffUsers() {
     return () => window.clearTimeout(timer);
   }, [loadUsers]);
 
-  async function resolveResetRequest(id: string) {
+  async function dismissResetRequest(id: string) {
     try {
       setSaving(true);
+      setError("");
       await apiFetch(`/api/auth/password-reset/requests/${id}/resolve`, {
         method: "POST",
+        body: JSON.stringify({ resolution: "dismissed" }),
       });
-      setMessage("Password reset request marked as resolved.");
+      setMessage("Password reset request dismissed.");
       await loadUsers();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to resolve request.");
+      setError(err instanceof Error ? err.message : "Unable to dismiss request.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function submitResetPassword(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!resetTarget) return;
+    if (newResetPassword.length < 8) {
+      setError("New password must be at least 8 characters.");
+      return;
+    }
+    try {
+      setSaving(true);
+      setError("");
+      const result = await apiFetch<{ message?: string }>(
+        `/api/auth/password-reset/requests/${resetTarget.id}/reset-password`,
+        {
+          method: "POST",
+          body: JSON.stringify({ password: newResetPassword }),
+        }
+      );
+      setMessage(
+        result.message || `Password reset for ${resetTarget.full_name || resetTarget.identifier}.`
+      );
+      setResetTarget(null);
+      setNewResetPassword("");
+      await loadUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to reset password.");
     } finally {
       setSaving(false);
     }
@@ -259,6 +307,121 @@ export default function StaffUsers() {
       {message && <div className="staff-success">{message}</div>}
       {error && <div className="staff-error">{error}</div>}
 
+      <section className="staff-panel" style={resetRequests.length > 0 ? { borderColor: "#f59e0b" } : undefined}>
+        <div className="staff-list-heading">
+          <div>
+            <h3 style={{ margin: 0 }}>
+              Pending reset requests ({resetRequests.length})
+            </h3>
+            <p style={{ margin: "4px 0 0", fontSize: "12px", color: "var(--text-secondary)" }}>
+              {accountRole === "admin"
+                ? "Staff password reset requests for your assigned branch. Requests older than 7 days auto-resolve."
+                : "Requests older than 7 days auto-resolve."}
+            </p>
+          </div>
+          <button type="button" onClick={loadUsers} disabled={loading || saving}>
+            Refresh
+          </button>
+        </div>
+        {resetRequests.length === 0 ? (
+          <p style={{ margin: "10px 0 0", fontSize: "13px", color: "var(--text-secondary)" }}>
+            No pending password reset requests.
+          </p>
+        ) : (
+          <div className="staff-table-wrapper">
+            <table className="staff-table">
+              <thead>
+                <tr>
+                  <th>Staff / Admin</th>
+                  <th>Identifier</th>
+                  <th>Branch</th>
+                  <th>Requested At</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {resetRequests.map((reqRow) => (
+                  <tr key={reqRow.id}>
+                    <td>
+                      <strong>{reqRow.full_name || "Unknown"}</strong>{" "}
+                      {reqRow.role && <span className="badge">{reqRow.role.toUpperCase()}</span>}
+                    </td>
+                    <td>{reqRow.identifier}</td>
+                    <td>{reqRow.branch_name || "—"}</td>
+                    <td>{new Date(reqRow.requested_at).toLocaleString("en-IN")}</td>
+                    <td>
+                      <div className="staff-actions">
+                        <button
+                          type="button"
+                          className="staff-primary-button"
+                          style={{ marginTop: 0, padding: "6px 10px", fontSize: "12px" }}
+                          disabled={saving}
+                          onClick={() => {
+                            setResetTarget(reqRow);
+                            setNewResetPassword("");
+                            setError("");
+                          }}
+                        >
+                          Reset password
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void dismissResetRequest(reqRow.id)}
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {resolvedResetRequests.length > 0 && (
+        <section className="staff-panel">
+          <div className="staff-list-heading">
+            <h3 style={{ margin: 0 }}>Resolved reset requests ({resolvedResetRequests.length})</h3>
+          </div>
+          <div className="staff-table-wrapper">
+            <table className="staff-table">
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Identifier</th>
+                  <th>Branch</th>
+                  <th>Resolved By</th>
+                  <th>Resolved At</th>
+                </tr>
+              </thead>
+              <tbody>
+                {resolvedResetRequests.map((reqRow) => (
+                  <tr key={reqRow.id}>
+                    <td>
+                      <strong>{reqRow.full_name || "Unknown"}</strong>{" "}
+                      {reqRow.role && <span className="badge">{reqRow.role.toUpperCase()}</span>}
+                    </td>
+                    <td>{reqRow.identifier}</td>
+                    <td>{reqRow.branch_name || "—"}</td>
+                    <td>{reqRow.resolved_by_name || "Auto-resolved"}</td>
+                    <td>
+                      {reqRow.resolved_at
+                        ? new Date(reqRow.resolved_at).toLocaleString("en-IN")
+                        : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {accountRole === "owner" && (
+      <>
       <section className="staff-panel">
         <h3>Create New Account</h3>
 
@@ -352,54 +515,6 @@ export default function StaffUsers() {
           </button>
         </form>
       </section>
-
-      {resetRequests.length > 0 && (
-        <section className="staff-panel" style={{ marginBottom: "18px", borderColor: "#f59e0b" }}>
-          <div className="staff-list-heading">
-            <div>
-              <h3 style={{ margin: 0 }}>Pending Password Reset Requests ({resetRequests.length})</h3>
-              <p style={{ margin: "4px 0 0", fontSize: "12px", color: "var(--text-secondary)" }}>
-                Requests older than 7 days auto-resolve.
-              </p>
-            </div>
-          </div>
-          <div className="staff-table-wrapper">
-            <table className="staff-table">
-              <thead>
-                <tr>
-                  <th>Staff / Admin</th>
-                  <th>Identifier</th>
-                  <th>Branch</th>
-                  <th>Requested At</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {resetRequests.map((reqRow) => (
-                  <tr key={reqRow.id}>
-                    <td>
-                      <strong>{reqRow.full_name || "Unknown"}</strong>{" "}
-                      {reqRow.role && <span className="badge">{reqRow.role.toUpperCase()}</span>}
-                    </td>
-                    <td>{reqRow.identifier}</td>
-                    <td>{reqRow.branch_name || "—"}</td>
-                    <td>{new Date(reqRow.requested_at).toLocaleString("en-IN")}</td>
-                    <td>
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => void resolveResetRequest(reqRow.id)}
-                      >
-                        Mark Resolved
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
 
       <section className="staff-panel">
         <div className="staff-list-heading">
@@ -558,6 +673,49 @@ export default function StaffUsers() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      </>
+      )}
+
+      {resetTarget && (
+        <div className="staff-modal-backdrop" role="dialog" aria-modal="true" aria-label="Reset user password">
+          <form className="staff-modal" onSubmit={(e) => void submitResetPassword(e)}>
+            <h3>Reset password</h3>
+            <p style={{ margin: 0, fontSize: "13px", color: "#475569" }}>
+              Set a new password for <strong>{resetTarget.full_name || resetTarget.identifier}</strong>{" "}
+              ({resetTarget.branch_name || "No branch"}).
+            </p>
+            <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
+              New Password (minimum 8 characters)
+              <input
+                type="password"
+                minLength={8}
+                required
+                autoFocus
+                value={newResetPassword}
+                onChange={(e) => setNewResetPassword(e.target.value)}
+                placeholder="Enter new password"
+                style={{ padding: "9px 10px", borderRadius: "8px", border: "1px solid #cbd5e1" }}
+              />
+            </label>
+            <div className="staff-modal-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  setResetTarget(null);
+                  setNewResetPassword("");
+                }}
+                disabled={saving}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="staff-primary-button" style={{ marginTop: 0 }} disabled={saving}>
+                {saving ? "Saving..." : "Save New Password"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
