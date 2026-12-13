@@ -481,3 +481,94 @@ test("GET /api/reports/overview maps expense category names via category_id", as
     supabaseAdmin.from = origFrom;
   }
 });
+
+test("GET /api/dashboard returns 200 for both owner and admin with monthlySalesTarget", async () => {
+  const express = require("express");
+  const http = require("http");
+  const supabaseAdmin = require("../supabase");
+
+  const origAuth = supabaseAdmin.auth.getUser;
+  const origFrom = supabaseAdmin.from;
+
+  let currentRole = "owner";
+  supabaseAdmin.auth.getUser = async () => ({
+    data: { user: { id: "user-1", email: "user@example.com" } },
+    error: null,
+  });
+  supabaseAdmin.from = (table) => {
+    if (table === "profiles") {
+      return {
+        select() { return this; },
+        eq() { return this; },
+        single: async () => ({
+          data: { id: "user-1", role: currentRole, branch_id: "b1", is_active: true },
+          error: null,
+        }),
+      };
+    }
+    return {
+      select() { return this; },
+      eq() { return this; },
+      gte() { return this; },
+      lt() { return this; },
+      order() { return this; },
+      range() { return this; },
+      limit() { return this; },
+      then(resolve) {
+        if (table === "branches") {
+          return resolve({
+            data: [{ id: "b1", branch_code: "BR1", branch_name: "Main", monthly_sales_target: 100000 }],
+            error: null,
+          });
+        }
+        if (table === "sales") {
+          return resolve({
+            data: [{
+              id: "s1",
+              branch_id: "b1",
+              subtotal: 2000,
+              discount_amount: 0,
+              grand_total: 2000,
+              payment_method: "cash",
+              status: "completed",
+              invoice_date: new Date().toISOString(),
+              sale_items: [{ product_id: "p1", quantity: 1, selling_price: 2000, line_total: 2000, products: { product_code: "P1", product_name: "Phone" } }],
+            }],
+            error: null,
+          });
+        }
+        return resolve({ data: [], count: 0, error: null });
+      },
+    };
+  };
+
+  delete require.cache[require.resolve("../routes/dashboard")];
+  const dashboardRouter = require("../routes/dashboard");
+  const app = express();
+  app.use("/api/dashboard", dashboardRouter);
+
+  const server = http.createServer(app);
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address();
+
+  try {
+    const ownerRes = await fetch(`http://127.0.0.1:${port}/api/dashboard`, {
+      headers: { Authorization: "Bearer tok" },
+    }).then((r) => r.json().then((j) => ({ status: r.status, j })));
+    assert.equal(ownerRes.status, 200);
+    assert.equal(ownerRes.j.data.monthlySalesTarget.target, 100000);
+    assert.ok(ownerRes.j.data.todayGrossProfit !== null);
+
+    currentRole = "admin";
+    const adminRes = await fetch(`http://127.0.0.1:${port}/api/dashboard`, {
+      headers: { Authorization: "Bearer tok" },
+    }).then((r) => r.json().then((j) => ({ status: r.status, j })));
+    assert.equal(adminRes.status, 200);
+    assert.equal(adminRes.j.data.todayGrossProfit, null);
+    assert.equal(adminRes.j.data.monthlySalesTarget.target, 100000);
+  } finally {
+    await new Promise((r) => server.close(r));
+    supabaseAdmin.auth.getUser = origAuth;
+    supabaseAdmin.from = origFrom;
+  }
+});

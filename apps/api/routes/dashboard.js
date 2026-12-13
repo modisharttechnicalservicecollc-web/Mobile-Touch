@@ -4,7 +4,11 @@ const supabaseAdmin = require("../supabase");
 const { getNativePool } = require("../nativeSessions");
 const { authenticate } = require("../middleware/authMiddleware");
 const { sendSuccess, sendError } = require("../utils/apiResponse");
-const { getBusinessDayBounds, getBusinessTimeZone } = require("../utils/businessTime");
+const {
+  formatDateInTimeZone,
+  getBusinessDayBounds,
+  getBusinessTimeZone,
+} = require("../utils/businessTime");
 const { classifyStockStatus, effectiveLowStockLevel } = require("../utils/stockStatus");
 const {
   round2,
