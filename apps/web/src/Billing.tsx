@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./Billing.css";
 import { apiFetch } from "./lib/api";
+import { invalidateCache } from "./lib/clientCache";
 import { type SalePaymentMethod } from "./constants/paymentMethods";
 import { printInvoice } from "./components/billing/invoicePrint";
 import { reprintSavedInvoice } from "./components/billing/reprintInvoice";
@@ -795,12 +796,16 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
 
       if (
         typeof savedInvoiceNumber !== "string" ||
-        !/^MT-\d{4,}$/.test(savedInvoiceNumber)
+        !/^[A-Z0-9]+-\d{4,}$/i.test(savedInvoiceNumber)
       ) {
         throw new Error(
           "Bill was saved, but the database invoice number was not returned. Please check bill history before retrying."
         );
       }
+
+      invalidateCache("products");
+      invalidateCache("inventory");
+      invalidateCache("dashboard");
 
       setPreviousDiscount(Number(result.discount_amount ?? snapshotDiscountAmount));
       setPaymentMethod("cash");

@@ -1,11 +1,19 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "./lib/api";
+import { invalidateCache } from "./lib/clientCache";
 import { formatPaymentMethod } from "./constants/paymentMethods";
 import { reprintSavedInvoice } from "./components/billing/reprintInvoice";
 import { shareSaleOnWhatsApp } from "./components/billing/whatsappShare";
 import { useFeedback } from "./components/ui/feedbackContext";
 import { TableSkeleton } from "./components/ui/Skeleton";
+import {
+  EmptyState,
+  PageHeader,
+  StatusBadge,
+  Tabs,
+} from "./components/ui/DesignSystem";
+import { useRememberedTab } from "./components/ui/useRememberedTab";
 import { downloadXlsxWorkbook } from "./accountingExport";
 
 type Sale = {
@@ -88,6 +96,8 @@ const money = (value: number) =>
     maximumFractionDigits: 2,
   }).format(Number(value || 0));
 
+type SalesTab = "all" | "completed" | "cancelled" | "today";
+
 export default function SalesReports({
   role = "",
   onNavigate,
@@ -103,7 +113,11 @@ export default function SalesReports({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useRememberedTab<SalesTab>(
+    "mt_tab_sales",
+    "all",
+    ["all", "completed", "cancelled", "today"]
+  );
   const [exportFromDate, setExportFromDate] = useState("");
   const [exportToDate, setExportToDate] = useState("");
   const [page, setPage] = useState(1);
@@ -213,6 +227,9 @@ export default function SalesReports({
         body: JSON.stringify({ reason: reason.trim() }),
       });
 
+      invalidateCache("products");
+      invalidateCache("inventory");
+      invalidateCache("dashboard");
       toast.success(`Bill ${sale.invoice_number} cancelled.`);
       await loadSales();
     } catch (err) {
@@ -236,6 +253,17 @@ export default function SalesReports({
     }
   };
 
+  const todayIst = new Date().toLocaleDateString("en-CA", {
+    timeZone: "Asia/Kolkata",
+  });
+  const toIstDate = (iso: string | null | undefined) =>
+    iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : "";
+
+  const completedCount = sales.filter(
+    (s) => s.status?.toLowerCase() === "completed"
+  ).length;
+  const todayCount = sales.filter((s) => toIstDate(s.invoice_date) === todayIst).length;
+
   const filteredSales = sales.filter((sale) => {
     const matchesSearch = [
       sale.invoice_number,
@@ -248,7 +276,9 @@ export default function SalesReports({
 
     const matchesStatus =
       filter === "all" ||
-      sale.status?.toLowerCase() === filter;
+      (filter === "today"
+        ? toIstDate(sale.invoice_date) === todayIst
+        : sale.status?.toLowerCase() === filter);
 
     const saleDay = sale.invoice_date ? String(sale.invoice_date).slice(0, 10) : "";
     const matchesFrom = !exportFromDate || (saleDay && saleDay >= exportFromDate);
@@ -567,42 +597,11 @@ export default function SalesReports({
 
   return (
     <div style={{ padding: "24px", width: "100%", boxSizing: "border-box" }}>
-      {/* Page heading */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: "16px",
-          marginBottom: "30px",
-        }}
-      >
-        <div>
-          <h2
-            style={{
-              margin: 0,
-              color: "var(--text-primary, #172033)",
-              fontSize: "25px",
-              fontWeight: 700,
-            }}
-          >
-            Sales Reports / Bill History
-          </h2>
-
-          <p
-            style={{
-              color: "var(--text-secondary, #526277)",
-              marginTop: "14px",
-              fontSize: "14px",
-              lineHeight: "20px",
-            }}
-          >
-            View bills and manage bill cancellations.
-          </p>
-        </div>
-
-        <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+      <PageHeader
+        icon="🧾"
+        title="Sales Reports / Bill History"
+        subtitle="View bills, reprints, WhatsApp shares and cancellations."
+        secondaryActions={
           <button
             type="button"
             onClick={loadSales}
@@ -620,7 +619,9 @@ export default function SalesReports({
           >
             {loading ? "Loading..." : "↻ Refresh"}
           </button>
-          {onNavigate && (
+        }
+        primaryAction={
+          onNavigate ? (
             <button
               type="button"
               className="module-primary"
@@ -628,9 +629,24 @@ export default function SalesReports({
             >
               + New Bill
             </button>
-          )}
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
+
+      <Tabs<SalesTab>
+        ariaLabel="Sales bill filters"
+        activeKey={filter}
+        onChange={(tab) => {
+          setFilter(tab);
+          setPage(1);
+        }}
+        items={[
+          { key: "all", label: "All", count: sales.length },
+          { key: "completed", label: "Completed", count: completedCount },
+          { key: "cancelled", label: "Cancelled", count: cancelledCount },
+          { key: "today", label: "Today", count: todayCount },
+        ]}
+      />
 
       {/* Error message */}
       {error && (
@@ -694,14 +710,17 @@ export default function SalesReports({
           flexWrap: "wrap",
           padding: "16px",
           marginBottom: "18px",
-          background: "#ffffff",
-          border: "1px solid #e2e8f0",
+          background: "var(--bg-surface, #ffffff)",
+          border: "1px solid var(--border-color, #e2e8f0)",
           borderRadius: "10px",
         }}
       >
         <input
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
           placeholder="Search invoice, customer or mobile..."
           style={{
             ...inputStyle,
@@ -709,20 +728,6 @@ export default function SalesReports({
             flex: 1,
           }}
         />
-
-        <select
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          style={{
-            ...inputStyle,
-            minWidth: "150px",
-            cursor: "pointer",
-          }}
-        >
-          <option value="all">All Bills</option>
-          <option value="completed">Completed</option>
-          <option value="cancelled">Cancelled</option>
-        </select>
 
         <input
           type="date"
@@ -815,9 +820,29 @@ export default function SalesReports({
             <TableSkeleton rows={5} />
           </div>
         ) : filteredSales.length === 0 ? (
-          <p style={{ padding: "24px", color: "#526277", textAlign: "center" }}>
-            No bills found.
-          </p>
+          <div style={{ padding: "16px" }}>
+            <EmptyState
+              icon="🧾"
+              message="No bills match the current tab or search filters."
+              action={
+                search || filter !== "all" || exportFromDate || exportToDate ? (
+                  <button
+                    type="button"
+                    className="module-secondary"
+                    onClick={() => {
+                      setSearch("");
+                      setFilter("all");
+                      setExportFromDate("");
+                      setExportToDate("");
+                      setPage(1);
+                    }}
+                  >
+                    Clear Filters
+                  </button>
+                ) : undefined
+              }
+            />
+          </div>
         ) : (
           <div style={{ overflowX: "auto", width: "100%" }}>
             <table
@@ -831,7 +856,7 @@ export default function SalesReports({
               }}
             >
               <thead>
-                <tr style={{ background: "#f1f5f9" }}>
+                <tr style={{ background: "var(--bg-muted, #f1f5f9)" }}>
                   {[
                     "Invoice",
                     "Branch",
@@ -850,10 +875,10 @@ export default function SalesReports({
                       key={heading}
                       style={{
                         padding: "14px 10px",
-                        color: "#334155",
+                        color: "var(--text-secondary, #334155)",
                         fontWeight: 700,
                         whiteSpace: "nowrap",
-                        borderBottom: "1px solid #e2e8f0",
+                        borderBottom: "1px solid var(--border-color, #e2e8f0)",
                       }}
                     >
                       {heading}
@@ -868,74 +893,64 @@ export default function SalesReports({
                     sale.status?.toLowerCase() === "cancelled";
 
                   return (
-                    <tr key={sale.id} style={{ borderTop: "1px solid #e2e8f0" }}>
-                      <td data-label="Invoice" style={{ padding: "14px 10px", color: "#172033", fontWeight: 600, whiteSpace: "nowrap" }}>
+                    <tr key={sale.id} style={{ borderTop: "1px solid var(--border-color, #e2e8f0)" }}>
+                      <td data-label="Invoice" style={{ padding: "14px 10px", color: "var(--text-primary, #172033)", fontWeight: 600, whiteSpace: "nowrap" }}>
                         {sale.invoice_number}
                       </td>
 
-                      <td data-label="Branch" style={{ padding: "14px 10px", color: "#526277", whiteSpace: "nowrap" }}>
+                      <td data-label="Branch" style={{ padding: "14px 10px", color: "var(--text-secondary, #526277)", whiteSpace: "nowrap" }}>
                         {sale.branches?.branch_code || "—"}
                       </td>
 
-                      <td data-label="Date" style={{ padding: "14px 10px", color: "#526277", whiteSpace: "nowrap" }}>
+                      <td data-label="Date" style={{ padding: "14px 10px", color: "var(--text-secondary, #526277)", whiteSpace: "nowrap" }}>
                         {new Date(sale.invoice_date).toLocaleString("en-IN")}
                       </td>
 
-                      <td data-label="Customer" style={{ padding: "14px 10px", color: "#334155" }}>
+                      <td data-label="Customer" style={{ padding: "14px 10px", color: "var(--text-primary, #334155)" }}>
                         {sale.customer_name || "Walk-in"}
                       </td>
 
-                      <td data-label="Mobile" style={{ padding: "14px 10px", color: "#526277" }}>
+                      <td data-label="Mobile" style={{ padding: "14px 10px", color: "var(--text-secondary, #526277)" }}>
                         {sale.customer_mobile || "-"}
                       </td>
 
-                      <td data-label="Subtotal" style={{ padding: "14px 10px", color: "#334155" }}>
+                      <td data-label="Subtotal" style={{ padding: "14px 10px", color: "var(--text-primary, #334155)" }}>
                         {money(sale.subtotal)}
                       </td>
 
-                      <td data-label="Discount" style={{ padding: "14px 10px", color: "#334155" }}>
+                      <td data-label="Discount" style={{ padding: "14px 10px", color: "var(--text-primary, #334155)" }}>
                         <div>
                           {money(sale.discount_amount)}
                           {Number(sale.discount_amount) > 0 && (
-                            <div style={{ color: "#526277", fontSize: "11px", marginTop: "4px" }}>
+                            <div style={{ color: "var(--text-secondary, #526277)", fontSize: "11px", marginTop: "4px" }}>
                               {sale.discount_type || ""}: {sale.discount_value}
                             </div>
                           )}
                         </div>
                       </td>
 
-                      <td data-label="GST" style={{ padding: "14px 10px", color: "#334155" }}>
+                      <td data-label="GST" style={{ padding: "14px 10px", color: "var(--text-primary, #334155)" }}>
                         {sale.gst_enabled ? money(sale.gst_amount) : "-"}
                       </td>
 
-                      <td data-label="Grand Total" style={{ padding: "14px 10px", color: "#172033", fontWeight: 700 }}>
+                      <td data-label="Grand Total" style={{ padding: "14px 10px", color: "var(--text-primary, #172033)", fontWeight: 700 }}>
                         {money(sale.grand_total)}
                       </td>
 
-                      <td data-label="Payment" style={{ padding: "14px 10px", color: "#334155" }}>
+                      <td data-label="Payment" style={{ padding: "14px 10px", color: "var(--text-primary, #334155)" }}>
                         {formatPaymentMethod(sale.payment_method)}
                       </td>
 
                       <td data-label="Status" style={{ padding: "14px 10px", minWidth: "130px" }}>
                         <div>
-                          <span
-                            style={{
-                              display: "inline-block",
-                              padding: "5px 10px",
-                              borderRadius: "20px",
-                              fontSize: "12px",
-                              fontWeight: 700,
-                              background: isCancelled ? "#fee2e2" : "#dcfce7",
-                              color: isCancelled ? "#991b1b" : "#166534",
-                            }}
-                          >
+                          <StatusBadge variant={isCancelled ? "danger" : "success"}>
                             {sale.status}
-                          </span>
+                          </StatusBadge>
 
                           {sale.cancellation_reason && (
                             <div
                               style={{
-                                color: "#526277",
+                                color: "var(--text-secondary, #526277)",
                                 maxWidth: "160px",
                                 fontSize: "11px",
                                 marginTop: "7px",

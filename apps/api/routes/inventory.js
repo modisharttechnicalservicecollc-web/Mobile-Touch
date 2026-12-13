@@ -223,6 +223,7 @@ router.get("/", async (req, res) => {
     const [
       { data: products, error: productError },
       { data: stock, error: stockError },
+      purchasesRes,
     ] = await Promise.all([
       supabaseAdmin
         .from("products")
@@ -236,10 +237,38 @@ router.get("/", async (req, res) => {
         .from("branch_stock")
         .select("product_id, quantity, low_stock_level, updated_at")
         .eq("branch_id", branchId),
+
+      supabaseAdmin
+        .from("purchases")
+        .select("branch_id, purchase_date, created_at, purchase_items(product_id, purchase_price)")
+        .order("purchase_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(1000),
     ]);
 
     if (productError) throw productError;
     if (stockError) throw stockError;
+
+    const costByProductBranch = new Map();
+    if (!purchasesRes?.error && Array.isArray(purchasesRes?.data)) {
+      for (const purchase of purchasesRes.data) {
+        const pBranch = purchase.branch_id || "";
+        for (const item of purchase.purchase_items || []) {
+          const priceNum = Number(item.purchase_price);
+          if (!item.product_id || item.purchase_price === null || item.purchase_price === undefined || !Number.isFinite(priceNum) || priceNum <= 0) {
+            continue;
+          }
+          const branchKey = `${pBranch}:${item.product_id}`;
+          if (pBranch && !costByProductBranch.has(branchKey)) {
+            costByProductBranch.set(branchKey, priceNum);
+          }
+          const fallbackKey = `*:${item.product_id}`;
+          if (!costByProductBranch.has(fallbackKey)) {
+            costByProductBranch.set(fallbackKey, priceNum);
+          }
+        }
+      }
+    }
 
     const stockMap = new Map(
       (stock || []).map((item) => [item.product_id, item])
@@ -251,10 +280,15 @@ router.get("/", async (req, res) => {
       const quantity = Number(item?.quantity ?? 0);
       const lowStockLevel = effectiveLowStockLevel(item?.low_stock_level);
       const statusKey = classifyStockStatus(quantity, lowStockLevel);
+      const latestCost =
+        costByProductBranch.get(`${branchId}:${product.id}`) ??
+        costByProductBranch.get(`*:${product.id}`) ??
+        0;
 
       return {
         ...product,
         selling_price: Number(product.selling_price),
+        cost_price: Number(latestCost),
         quantity,
         low_stock_level: lowStockLevel,
         stock_status: formatStockStatusLabel(statusKey),
@@ -262,6 +296,11 @@ router.get("/", async (req, res) => {
         updated_at: item?.updated_at ?? null,
       };
     });
+
+    const totalStockValue =
+      Math.round(
+        inventory.reduce((total, item) => total + item.quantity * (item.cost_price || 0), 0) * 100
+      ) / 100;
 
     return sendSuccess(res, { message: "OK", data: { branch: validBranch,
       inventory,
@@ -271,6 +310,7 @@ router.get("/", async (req, res) => {
           (total, item) => total + item.quantity,
           0
         ),
+        total_stock_value: totalStockValue,
         low_stock_products: inventory.filter(
           (item) => item.stock_status_key === "low_stock"
         ).length,

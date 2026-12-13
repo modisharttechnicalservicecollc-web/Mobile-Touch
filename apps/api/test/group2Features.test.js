@@ -25,7 +25,15 @@ test("computeBusinessReport computes sales, bills, gross profit, and expenses by
       discount_amount: 100,
       grand_total: 900,
       invoice_date: "2026-12-10T19:00:00.000Z", // 2026-12-11 00:30 IST
-      sale_items: [{ product_id: "p1", quantity: 1, selling_price: 1000, line_total: 1000 }],
+      sale_items: [
+        {
+          product_id: "p1",
+          quantity: 1,
+          selling_price: 1000,
+          line_total: 1000,
+          products: { product_name: "Tempered Glass", product_code: "TG-01" },
+        },
+      ],
     },
     {
       branch_id: "b1",
@@ -34,7 +42,15 @@ test("computeBusinessReport computes sales, bills, gross profit, and expenses by
       discount_amount: 0,
       grand_total: 500,
       invoice_date: "2026-12-11T08:00:00.000Z",
-      sale_items: [{ product_id: "p-unknown", quantity: 1, selling_price: 500, line_total: 500 }],
+      sale_items: [
+        {
+          product_id: "p-unknown",
+          quantity: 2,
+          selling_price: 250,
+          line_total: 500,
+          products: { product_name: "USB Cable", product_code: "USB-01" },
+        },
+      ],
     },
   ];
   const expenseRows = [
@@ -60,6 +76,11 @@ test("computeBusinessReport computes sales, bills, gross profit, and expenses by
   assert.equal(report.expensesByCategory[0].category_name, "Utilities");
   assert.equal(report.expensesByCategory[0].amount, 350);
   assert.equal(report.expensesByCategory[0].count, 2);
+  assert.equal(report.topProducts.length, 2);
+  assert.equal(report.topProducts[0].product_name, "USB Cable");
+  assert.equal(report.topProducts[0].quantity, 2);
+  assert.equal(report.topProducts[1].product_name, "Tempered Glass");
+  assert.equal(report.topProducts[1].amount, 1000);
 });
 
 test("productPhotos checks magic bytes and re-encodes valid PNG to <=400px WebP", async () => {

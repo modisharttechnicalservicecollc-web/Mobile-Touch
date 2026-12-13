@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "./lib/api";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
+import {
+  EmptyState,
+  PageHeader,
+  StatusBadge,
+  Tabs,
+} from "./components/ui/DesignSystem";
+import { useRememberedTab } from "./components/ui/useRememberedTab";
 import "./Products.css";
 
 type Branch = {
@@ -45,13 +52,14 @@ const emptyForm = {
   low_stock_level: "5",
 };
 
+type ProductTab = "all" | "active" | "inactive" | "categories";
+
 export default function Products() {
   const [products, setProducts] = useState<Product[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [showCategoryManager, setShowCategoryManager] = useState(false);
-const [categoryName, setCategoryName] = useState("");
-const [categorySaving, setCategorySaving] = useState(false);
+  const [categoryName, setCategoryName] = useState("");
+  const [categorySaving, setCategorySaving] = useState(false);
   const [branchId, setBranchId] = useState("");
   const [role, setRole] = useState("");
 
@@ -63,7 +71,11 @@ const [categorySaving, setCategorySaving] = useState(false);
 
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
-  const [showInactive, setShowInactive] = useState(false);
+  const [activeTab, setActiveTab] = useRememberedTab<ProductTab>(
+    "mt_tab_products",
+    "active",
+    ["all", "active", "inactive", "categories"]
+  );
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<10 | 25 | 50>(10);
 
@@ -355,11 +367,20 @@ const [categorySaving, setCategorySaving] = useState(false);
     }
   }
 
+  const activeCount = useMemo(
+    () => products.filter((p) => p.is_active).length,
+    [products]
+  );
+  const inactiveCount = products.length - activeCount;
+
   const filteredProducts = useMemo(() => {
     const term = search.toLowerCase().trim();
 
     return products.filter((product) => {
-      const matchesStatus = showInactive || product.is_active;
+      const matchesStatus =
+        activeTab === "all" ||
+        (activeTab === "active" && product.is_active) ||
+        (activeTab === "inactive" && !product.is_active);
 
       const category = categories.find(
         (item) => item.id === product.category_id
@@ -380,7 +401,7 @@ const [categorySaving, setCategorySaving] = useState(false);
 
       return matchesStatus && matchesCategory && matchesSearch;
     });
-  }, [products, search, categoryFilter, showInactive, categories]);
+  }, [products, search, categoryFilter, activeTab, categories]);
 
   if (loading) {
     return (
@@ -393,91 +414,94 @@ const [categorySaving, setCategorySaving] = useState(false);
 
   return (
     <div className="products-page">
-      <div className="products-header">
-        <div>
-          <h1>Products & Inventory</h1>
-          <p>Manage your product catalogue and branch stock.</p>
-        </div>
+      <PageHeader
+        icon="📱"
+        title="Products & Inventory"
+        subtitle="Manage your product catalogue and branch stock."
+        secondaryActions={
+          <StatusBadge variant="info">{role.toUpperCase()}</StatusBadge>
+        }
+        primaryAction={
+          <button type="button" className="product-add-btn" onClick={openAddForm}>
+            + Add Product
+          </button>
+        }
+      />
 
-        <div className="products-header-actions">
-  <span className="products-role">{role.toUpperCase()}</span>
-
-  <button
-    type="button"
-    className="product-add-btn"
-    onClick={() => {
-      setShowCategoryManager(!showCategoryManager);
-      setError("");
-      setSuccess("");
-      if (!showCategoryManager) {
-        loadAllCategories().catch((err) =>
-          setError(err.message || "Unable to load categories.")
-        );
-      }
-    }}
-  >
-    {showCategoryManager ? "Close Categories" : "Manage Categories"}
-  </button>
-
-  <button className="product-add-btn" onClick={openAddForm}>
-    + Add Product
-  </button>
-</div>
-      </div>
+      <Tabs<ProductTab>
+        ariaLabel="Product catalogue sections"
+        activeKey={activeTab}
+        onChange={(tab) => {
+          setActiveTab(tab);
+          setPage(1);
+          setError("");
+          setSuccess("");
+          if (tab === "categories") {
+            loadAllCategories().catch((err) =>
+              setError(err.message || "Unable to load categories.")
+            );
+          }
+        }}
+        items={[
+          { key: "all", label: "All", count: products.length },
+          { key: "active", label: "Active", count: activeCount },
+          { key: "inactive", label: "Inactive", count: inactiveCount },
+          { key: "categories", label: "Categories", count: categories.length },
+        ]}
+      />
 
       {error && <div className="product-error">{error}</div>}
       {success && <div className="product-success">{success}</div>}
 
-      <div className="product-toolbar">
-        <label className="product-branch-field">
-          Branch
-          <select
-            value={branchId}
-            disabled={role === "admin"}
-            onChange={(e) => changeBranch(e.target.value)}
-          >
-            {branches.map((branch) => (
-              <option key={branch.id} value={branch.id}>
-                {branch.branch_code} - {branch.branch_name}
-              </option>
-            ))}
-          </select>
-        </label>
+      {activeTab !== "categories" && (
+        <div className="product-toolbar">
+          <label className="product-branch-field">
+            Branch
+            <select
+              value={branchId}
+              disabled={role === "admin"}
+              onChange={(e) => changeBranch(e.target.value)}
+            >
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.branch_code} - {branch.branch_name}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <label className="product-search-field">
-          Search Products
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Code, name, barcode, brand or model..."
-          />
-        </label>
+          <label className="product-search-field">
+            Search Products
+            <input
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Code, name, barcode, brand or model..."
+            />
+          </label>
 
-        <label className="product-category-field">
-          Category
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-          >
-            <option value="">All Categories</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.category_name}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="product-inactive-filter">
-          <input
-            type="checkbox"
-            checked={showInactive}
-            onChange={(e) => setShowInactive(e.target.checked)}
-          />
-          Show inactive
-        </label>
-      </div>
-{showCategoryManager && (
+          <label className="product-category-field">
+            Category
+            <select
+              value={categoryFilter}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">All Categories</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.category_name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+{activeTab === "categories" && (
   <div className="product-form-card">
     <div className="product-form-heading">
       <h2>Manage Categories</h2>
@@ -505,8 +529,14 @@ const [categorySaving, setCategorySaving] = useState(false);
       </button>
     </form>
 
+    {categories.length === 0 ? (
+      <EmptyState
+        icon="🏷️"
+        message="No product categories yet. Add your first category above."
+      />
+    ) : (
     <div className="products-table-wrap">
-      <table className="products-table">
+      <table className="products-table mobile-stack-table">
         <thead>
           <tr>
             <th>Category Name</th>
@@ -518,21 +548,15 @@ const [categorySaving, setCategorySaving] = useState(false);
         <tbody>
           {categories.map((category) => (
             <tr key={category.id}>
-              <td>{category.category_name}</td>
+              <td data-label="Category">{category.category_name}</td>
 
-              <td>
-                <span
-                  className={
-                    category.is_active
-                      ? "product-status-active"
-                      : "product-status-inactive"
-                  }
-                >
+              <td data-label="Status">
+                <StatusBadge variant={category.is_active ? "success" : "danger"}>
                   {category.is_active ? "Active" : "Inactive"}
-                </span>
+                </StatusBadge>
               </td>
 
-              <td>
+              <td data-label="Actions">
                 <div className="product-row-actions">
                   <button
                     type="button"
@@ -582,17 +606,10 @@ const [categorySaving, setCategorySaving] = useState(false);
               </td>
             </tr>
           ))}
-
-          {categories.length === 0 && (
-            <tr>
-              <td colSpan={3} className="product-empty">
-                No categories found.
-              </td>
-            </tr>
-          )}
         </tbody>
       </table>
     </div>
+    )}
   </div>
 )}
       {showForm && (
@@ -782,6 +799,7 @@ const [categorySaving, setCategorySaving] = useState(false);
         </div>
       )}
 
+      {activeTab !== "categories" && (
       <div className="products-table-card">
         <div className="products-table-heading">
           <h2>Product Catalogue</h2>
@@ -807,8 +825,33 @@ const [categorySaving, setCategorySaving] = useState(false);
           </div>
         </div>
 
+        {filteredProducts.length === 0 ? (
+          <EmptyState
+            icon="📱"
+            message="No products match the selected tab or search filters."
+            action={
+              search || categoryFilter ? (
+                <button
+                  type="button"
+                  className="product-add-btn"
+                  onClick={() => {
+                    setSearch("");
+                    setCategoryFilter("");
+                    setPage(1);
+                  }}
+                >
+                  Clear Filters
+                </button>
+              ) : (
+                <button type="button" className="product-add-btn" onClick={openAddForm}>
+                  + Add Product
+                </button>
+              )
+            }
+          />
+        ) : (
         <div className="products-table-wrap">
-          <table className="products-table">
+          <table className="products-table mobile-stack-table">
             <thead>
               <tr>
                 <th>Product Code</th>
@@ -823,14 +866,7 @@ const [categorySaving, setCategorySaving] = useState(false);
             </thead>
 
             <tbody>
-              {filteredProducts.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="product-empty">
-                    No products found.
-                  </td>
-                </tr>
-              ) : (
-                filteredProducts
+              {filteredProducts
                   .slice(
                     (Math.min(page, Math.max(1, Math.ceil(filteredProducts.length / pageSize))) - 1) * pageSize,
                     Math.min(page, Math.max(1, Math.ceil(filteredProducts.length / pageSize))) * pageSize
@@ -842,11 +878,11 @@ const [categorySaving, setCategorySaving] = useState(false);
 
                   return (
                     <tr key={product.id}>
-                      <td>{product.product_code}</td>
+                      <td data-label="Code">{product.product_code}</td>
 
-                      <td>
+                      <td data-label="Product">
                         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                          {product.photo_url && (
+                          {product.photo_url ? (
                             <img
                               src={product.photo_url}
                               alt={product.product_name}
@@ -858,6 +894,23 @@ const [categorySaving, setCategorySaving] = useState(false);
                                 flexShrink: 0,
                               }}
                             />
+                          ) : (
+                            <div
+                              style={{
+                                width: "38px",
+                                height: "38px",
+                                borderRadius: "8px",
+                                background: "var(--brand-soft)",
+                                color: "var(--brand-primary)",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                fontSize: "16px",
+                                flexShrink: 0,
+                              }}
+                            >
+                              📱
+                            </div>
                           )}
                           <div>
                             <strong>{product.product_name}</strong>
@@ -870,11 +923,11 @@ const [categorySaving, setCategorySaving] = useState(false);
                         </div>
                       </td>
 
-                      <td>{product.barcode || "—"}</td>
-                      <td>{category?.category_name || "—"}</td>
-                      <td>₹{Number(product.selling_price || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                      <td data-label="Barcode">{product.barcode || "—"}</td>
+                      <td data-label="Category">{category?.category_name || "—"}</td>
+                      <td data-label="Price">₹{Number(product.selling_price || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
 
-                      <td>
+                      <td data-label="Stock">
                         <strong>{product.stock}</strong>
                         {product.stock <= 0 ? (
                           <small className="product-low-stock" style={{ color: "#b91c1c" }}>
@@ -887,19 +940,13 @@ const [categorySaving, setCategorySaving] = useState(false);
                         ) : null}
                       </td>
 
-                      <td>
-                        <span
-                          className={
-                            product.is_active
-                              ? "product-status-active"
-                              : "product-status-inactive"
-                          }
-                        >
+                      <td data-label="Status">
+                        <StatusBadge variant={product.is_active ? "success" : "danger"}>
                           {product.is_active ? "Active" : "Inactive"}
-                        </span>
+                        </StatusBadge>
                       </td>
 
-                      <td>
+                      <td data-label="Actions">
                         <div className="product-row-actions">
                           <button
                             type="button"
@@ -923,11 +970,11 @@ const [categorySaving, setCategorySaving] = useState(false);
                       </td>
                     </tr>
                   );
-                })
-              )}
+                })}
             </tbody>
           </table>
         </div>
+        )}
 
         {filteredProducts.length > 0 && (() => {
           const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
@@ -959,6 +1006,7 @@ const [categorySaving, setCategorySaving] = useState(false);
           );
         })()}
       </div>
+      )}
     </div>
   );
 }

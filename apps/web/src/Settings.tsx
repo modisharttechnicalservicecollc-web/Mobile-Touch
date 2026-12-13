@@ -3,6 +3,13 @@ import type { FormEvent } from "react";
 import { supabase } from "./lib/supabase";
 import { apiFetch } from "./lib/api";
 import { printInvoice } from "./components/billing/invoicePrint";
+import {
+  PageHeader,
+  StatusBadge,
+  Tabs,
+} from "./components/ui/DesignSystem";
+import { useRememberedTab } from "./components/ui/useRememberedTab";
+import { CardSkeleton } from "./components/ui/Skeleton";
 import "./Modules.css";
 
 type Branch = {
@@ -70,11 +77,20 @@ function formFromBranch(branch: Branch): BranchForm {
   };
 }
 
+type SettingsTab = "shop" | "branches" | "invoice" | "staff" | "data";
+
 export default function Settings({
   onBrandingUpdated,
+  onNavigate,
 }: {
   onBrandingUpdated?: () => void;
+  onNavigate?: (page: string) => void;
 }) {
+  const [activeTab, setActiveTab] = useRememberedTab<SettingsTab>(
+    "mt_tab_settings",
+    "shop",
+    ["shop", "branches", "invoice", "staff", "data"]
+  );
   const [profile, setProfile] = useState<Profile | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranch, setSelectedBranch] = useState("");
@@ -313,57 +329,213 @@ export default function Settings({
     }
   }
 
-  if (loading) return <div className="module-card module-empty">Loading settings…</div>;
+  if (loading) {
+    return (
+      <div className="module-page settings-page" style={{ display: "grid", gap: "16px" }}>
+        <CardSkeleton />
+        <CardSkeleton />
+      </div>
+    );
+  }
   if (!profile) return <div className="module-card module-alert module-error">{error || "Unable to load settings."}</div>;
 
   return (
     <div className="module-page settings-page">
+      <PageHeader
+        icon="⚙️"
+        title="Settings"
+        subtitle="Manage your account, branch details, invoice branding and system data."
+        secondaryActions={
+          <StatusBadge variant="info">{profile.role.toUpperCase()}</StatusBadge>
+        }
+      />
+
+      <Tabs<SettingsTab>
+        ariaLabel="Settings sections"
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { key: "shop", label: "Shop" },
+          { key: "branches", label: "Branches" },
+          { key: "invoice", label: "Invoice" },
+          { key: "staff", label: "Staff" },
+          { key: "data", label: "Data" },
+        ]}
+      />
+
       {error && <div className="module-alert module-error">{error}</div>}
       {message && <div className="module-alert module-success">{message}</div>}
-      <section className="module-card">
-        <div className="module-heading"><div><h2>Account Settings</h2><p>Manage your name and sign-in password.</p></div></div>
-        <div className="settings-account-summary"><span><small>Role</small><strong>{profile.role.toUpperCase()}</strong></span><span><small>Login ID</small><strong>{profile.email || profile.mobile_number || "—"}</strong></span></div>
-        <form className="module-form settings-form" onSubmit={saveProfile}>
-          <label>Full name<input required minLength={2} maxLength={100} value={fullName} onChange={(e) => setFullName(e.target.value)} /></label>
-          <div className="module-actions"><button className="module-primary" disabled={savingProfile}>{savingProfile ? "Saving…" : "Save Name"}</button></div>
-        </form>
-        <form className="module-form settings-form settings-password" onSubmit={savePassword}>
-          <label>New password<input required type="password" minLength={8} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" /></label>
-          <label>Confirm new password<input required type="password" minLength={8} autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></label>
-          <div className="module-actions"><button className="module-secondary" disabled={savingPassword}>{savingPassword ? "Updating…" : "Update Password"}</button></div>
-        </form>
-      </section>
 
-      {profile.role === "owner" && (
+      {activeTab === "shop" && (
+        <>
+          <section className="module-card">
+            <div className="module-heading"><div><h2>Account Settings</h2><p>Manage your name and sign-in password.</p></div></div>
+            <div className="settings-account-summary"><span><small>Role</small><strong>{profile.role.toUpperCase()}</strong></span><span><small>Login ID</small><strong>{profile.email || profile.mobile_number || "—"}</strong></span></div>
+            <form className="module-form settings-form" onSubmit={saveProfile}>
+              <label>Full name<input required minLength={2} maxLength={100} value={fullName} onChange={(e) => setFullName(e.target.value)} /></label>
+              <div className="module-actions"><button className="module-primary" disabled={savingProfile}>{savingProfile ? "Saving…" : "Save Name"}</button></div>
+            </form>
+            <form className="module-form settings-form settings-password" onSubmit={savePassword}>
+              <label>New password<input required type="password" minLength={8} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" /></label>
+              <label>Confirm new password<input required type="password" minLength={8} autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></label>
+              <div className="module-actions"><button className="module-secondary" disabled={savingPassword}>{savingPassword ? "Updating…" : "Update Password"}</button></div>
+            </form>
+          </section>
+
+          {profile.role === "owner" && (
+            <section className="module-card">
+              <div className="module-heading">
+                <div>
+                  <h2>Owner Daily Summary Email</h2>
+                  <p>Send a test email of yesterday&apos;s per-branch summary to OWNER_REPORT_EMAIL.</p>
+                </div>
+              </div>
+              <div className="module-actions">
+                <button
+                  type="button"
+                  className="module-secondary"
+                  disabled={sendingSummaryTest}
+                  onClick={() => void sendTestSummary()}
+                >
+                  {sendingSummaryTest ? "Sending…" : "Send test summary"}
+                </button>
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {activeTab === "branches" && (
         <section className="module-card">
-          <div className="module-heading">
-            <div>
-              <h2>Owner Daily Summary Email</h2>
-              <p>Send a test email of yesterday&apos;s per-branch summary to OWNER_REPORT_EMAIL.</p>
+          <div className="module-heading"><div><h2>Branch Details</h2><p>Update the branch information shown on invoices and shop documents.</p></div></div>
+          {profile.role === "owner" && <label className="settings-branch-select">Branch<select value={selectedBranch} onChange={(e) => handleBranchSelect(e.target.value)}>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.branch_name} ({branch.branch_code})</option>)}</select></label>}
+          {profile.role === "admin" && branches[0] && <p className="settings-branch-readonly">{branches[0].branch_name} ({branches[0].branch_code})</p>}
+          <form className="module-form settings-form" onSubmit={saveBranch}>
+            <label>Branch name<input required minLength={2} maxLength={100} value={branchForm.branch_name} onChange={(e) => setBranchForm({ ...branchForm, branch_name: e.target.value })} /></label>
+            <label>Phone<input type="tel" maxLength={20} value={branchForm.phone} onChange={(e) => setBranchForm({ ...branchForm, phone: e.target.value })} /></label>
+            <label>GST number<input maxLength={15} value={branchForm.gst_number} onChange={(e) => setBranchForm({ ...branchForm, gst_number: e.target.value.toUpperCase() })} placeholder="15 characters" /></label>
+            <label className="module-wide">Address<textarea rows={3} maxLength={500} value={branchForm.address} onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })} /></label>
+            <div className="module-wide module-actions">
+              <button className="module-primary" disabled={savingBranch || !selectedBranch}>
+                {savingBranch ? "Saving…" : "Save Branch Details"}
+              </button>
             </div>
-          </div>
-          <div className="module-actions">
-            <button
-              type="button"
-              className="module-secondary"
-              disabled={sendingSummaryTest}
-              onClick={() => void sendTestSummary()}
-            >
-              {sendingSummaryTest ? "Sending…" : "Send test summary"}
-            </button>
-          </div>
+          </form>
         </section>
       )}
 
-      {profile.role === "owner" && <section className="module-card settings-danger-zone">
-        <div className="module-heading"><div><h2>Danger Zone</h2><p>Use this only when permanently clearing business transaction data.</p></div></div>
-        <div className="settings-danger-warning">
-          <strong>This action permanently deletes business data across all branches.</strong>
-          <p>Invoices and sale items, customers, products and stock, purchases, expenses, and stock transfers will be deleted. Customer details in audit events will be redacted. Branches, user accounts, account and invoice settings, and audit event history will be retained. This cannot be undone.</p>
-        </div>
-        <button type="button" className="settings-danger-button" onClick={() => { setResetConfirmation(""); setShowResetDialog(true); }}>Reset All Business Data</button>
-        {resetResult && <div className="settings-reset-result"><strong>Reset summary</strong><span>{Object.entries(resetResult).map(([key, value]) => `${key.replaceAll("_", " ")}: ${value}`).join(" · ")}</span></div>}
-      </section>}
+      {activeTab === "invoice" && (
+        <section className="module-card">
+          <div className="module-heading"><div><h2>Invoice &amp; Branding</h2><p>Choose what appears on this branch&apos;s printed invoices and receipts.</p></div></div>
+          {profile.role === "owner" && <label className="settings-branch-select">Branch<select value={selectedBranch} onChange={(e) => handleBranchSelect(e.target.value)}>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.branch_name} ({branch.branch_code})</option>)}</select></label>}
+          <form className="module-form settings-form" onSubmit={saveBranch}>
+            <fieldset className="module-wide invoice-settings-box">
+              <legend>Invoice Settings</legend>
+              <p className="invoice-settings-description">Choose what appears on this branch&apos;s printed invoices. A5 is the default paper size.</p>
+              <div className="invoice-settings-grid">
+                <div className="invoice-logo-control">
+                  <strong>Shop logo</strong>
+                  {branchForm.logo_url && <img src={branchForm.logo_url} alt="Invoice logo preview" className="invoice-logo-preview" />}
+                  <div className="invoice-logo-actions">
+                    <label className="invoice-logo-button">
+                      {branchForm.logo_url ? "Change Logo" : "Upload Logo"}
+                      <input type="file" accept="image/png,image/jpeg,image/webp" disabled={savingBranch} onChange={(event) => { void chooseInvoiceLogo(event.target.files?.[0]); event.target.value = ""; }} />
+                    </label>
+                    {branchForm.logo_url && <button type="button" className="module-secondary" disabled={savingBranch} onClick={() => setBranchForm({ ...branchForm, logo_url: "" })}>Remove Logo</button>}
+                  </div>
+                  <small>PNG, JPG or WebP; maximum 750 KB.</small>
+                </div>
+                <label>Paper size<select value={branchForm.invoice_settings.paper_size} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, paper_size: event.target.value as "A5" | "A4" | "80mm" } })}><option value="A5">A5 portrait</option><option value="A4">A4 portrait</option><option value="80mm">80mm thermal</option></select></label>
+                <label>Invoice heading<input maxLength={50} required value={branchForm.invoice_settings.title} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, title: event.target.value } })} /></label>
+                <label>Shop subtitle<input maxLength={100} value={branchForm.invoice_settings.subtitle} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, subtitle: event.target.value } })} /></label>
+                {profile.role === "owner" && (
+                  <label>
+                    Brand theme colour
+                    <input
+                      type="color"
+                      value={branchForm.invoice_settings.theme_color || "#243e70"}
+                      onChange={(event) =>
+                        setBranchForm({
+                          ...branchForm,
+                          invoice_settings: {
+                            ...branchForm.invoice_settings,
+                            theme_color: event.target.value,
+                          },
+                        })
+                      }
+                      style={{ height: "40px", padding: "3px" }}
+                    />
+                  </label>
+                )}
+                <label>WhatsApp<input maxLength={100} value={branchForm.social_media.whatsapp} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, whatsapp: event.target.value } })} placeholder="Phone number or WhatsApp link" /></label>
+                <label>Instagram<input maxLength={100} value={branchForm.social_media.instagram} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, instagram: event.target.value } })} placeholder="Instagram profile or handle" /></label>
+                <label>Facebook<input maxLength={100} value={branchForm.social_media.facebook} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, facebook: event.target.value } })} placeholder="Facebook page or profile" /></label>
+                <label className="module-wide">Footer message<textarea rows={2} maxLength={300} value={branchForm.invoice_settings.footer} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, footer: event.target.value } })} placeholder="Optional note printed at the bottom of the invoice" /></label>
+                <label className="invoice-setting-toggle"><input type="checkbox" checked={branchForm.invoice_settings.show_logo} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, show_logo: event.target.checked } })} />Show logo on invoice</label>
+                <label className="invoice-setting-toggle"><input type="checkbox" checked={branchForm.invoice_settings.show_gst_number} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, show_gst_number: event.target.checked } })} />Show branch GST number</label>
+                <label className="invoice-setting-toggle"><input type="checkbox" checked={branchForm.invoice_settings.show_warranty_serial} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, show_warranty_serial: event.target.checked } })} />Show warranty and serial details</label>
+              </div>
+            </fieldset>
+            <div className="module-wide module-actions">
+              <button className="module-primary" disabled={savingBranch || !selectedBranch}>
+                {savingBranch ? "Saving…" : "Save Invoice Settings"}
+              </button>
+              <button
+                type="button"
+                className="module-secondary"
+                disabled={!selectedBranch}
+                onClick={printTestReceipt}
+              >
+                Print test receipt
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {activeTab === "staff" && (
+        <section className="module-card">
+          <div className="module-heading">
+            <div>
+              <h2>Staff &amp; Access</h2>
+              <p>Manage user accounts, branch assignments, roles and password resets.</p>
+            </div>
+          </div>
+          {profile.role === "owner" ? (
+            <div className="module-actions">
+              <button
+                type="button"
+                className="module-primary"
+                onClick={() => onNavigate?.("Staff & Users")}
+              >
+                Open Staff &amp; Users
+              </button>
+            </div>
+          ) : (
+            <p style={{ color: "var(--text-secondary)", margin: 0 }}>
+              Staff account creation and role changes are restricted to the Owner account.
+            </p>
+          )}
+        </section>
+      )}
+
+      {activeTab === "data" && (
+        profile.role === "owner" ? (
+          <section className="module-card settings-danger-zone">
+            <div className="module-heading"><div><h2>Danger Zone</h2><p>Use this only when permanently clearing business transaction data.</p></div></div>
+            <div className="settings-danger-warning">
+              <strong>This action permanently deletes business data across all branches.</strong>
+              <p>Invoices and sale items, customers, products and stock, purchases, expenses, and stock transfers will be deleted. Customer details in audit events will be redacted. Branches, user accounts, account and invoice settings, and audit event history will be retained. This cannot be undone.</p>
+            </div>
+            <button type="button" className="settings-danger-button" onClick={() => { setResetConfirmation(""); setShowResetDialog(true); }}>Reset All Business Data</button>
+            {resetResult && <div className="settings-reset-result"><strong>Reset summary</strong><span>{Object.entries(resetResult).map(([key, value]) => `${key.replaceAll("_", " ")}: ${value}`).join(" · ")}</span></div>}
+          </section>
+        ) : (
+          <section className="module-card">
+            <div className="module-heading"><div><h2>Business Data</h2><p>Database reset and backup actions are restricted to the Owner account.</p></div></div>
+          </section>
+        )
+      )}
 
       {showResetDialog && <div className="settings-reset-backdrop" role="presentation">
         <section className="settings-reset-dialog" role="dialog" aria-modal="true" aria-labelledby="reset-dialog-title">
@@ -378,78 +550,6 @@ export default function Settings({
           </div>
         </section>
       </div>}
-
-      <section className="module-card">
-        <div className="module-heading"><div><h2>Branch Details</h2><p>Update the branch information shown on invoices and shop documents.</p></div></div>
-        {profile.role === "owner" && <label className="settings-branch-select">Branch<select value={selectedBranch} onChange={(e) => handleBranchSelect(e.target.value)}>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.branch_name} ({branch.branch_code})</option>)}</select></label>}
-        {profile.role === "admin" && branches[0] && <p className="settings-branch-readonly">{branches[0].branch_name} ({branches[0].branch_code})</p>}
-        <form className="module-form settings-form" onSubmit={saveBranch}>
-          <label>Branch name<input required minLength={2} maxLength={100} value={branchForm.branch_name} onChange={(e) => setBranchForm({ ...branchForm, branch_name: e.target.value })} /></label>
-          <label>Phone<input type="tel" maxLength={20} value={branchForm.phone} onChange={(e) => setBranchForm({ ...branchForm, phone: e.target.value })} /></label>
-          <label>GST number<input maxLength={15} value={branchForm.gst_number} onChange={(e) => setBranchForm({ ...branchForm, gst_number: e.target.value.toUpperCase() })} placeholder="15 characters" /></label>
-          <label className="module-wide">Address<textarea rows={3} maxLength={500} value={branchForm.address} onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })} /></label>
-          <fieldset className="module-wide invoice-settings-box">
-            <legend>Invoice Settings</legend>
-            <p className="invoice-settings-description">Choose what appears on this branch's printed invoices. A5 is the default paper size.</p>
-            <div className="invoice-settings-grid">
-              <div className="invoice-logo-control">
-                <strong>Shop logo</strong>
-                {branchForm.logo_url && <img src={branchForm.logo_url} alt="Invoice logo preview" className="invoice-logo-preview" />}
-                <div className="invoice-logo-actions">
-                  <label className="invoice-logo-button">
-                    {branchForm.logo_url ? "Change Logo" : "Upload Logo"}
-                    <input type="file" accept="image/png,image/jpeg,image/webp" disabled={savingBranch} onChange={(event) => { void chooseInvoiceLogo(event.target.files?.[0]); event.target.value = ""; }} />
-                  </label>
-                  {branchForm.logo_url && <button type="button" className="module-secondary" disabled={savingBranch} onClick={() => setBranchForm({ ...branchForm, logo_url: "" })}>Remove Logo</button>}
-                </div>
-                <small>PNG, JPG or WebP; maximum 750 KB.</small>
-              </div>
-              <label>Paper size<select value={branchForm.invoice_settings.paper_size} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, paper_size: event.target.value as "A5" | "A4" | "80mm" } })}><option value="A5">A5 portrait</option><option value="A4">A4 portrait</option><option value="80mm">80mm thermal</option></select></label>
-              <label>Invoice heading<input maxLength={50} required value={branchForm.invoice_settings.title} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, title: event.target.value } })} /></label>
-              <label>Shop subtitle<input maxLength={100} value={branchForm.invoice_settings.subtitle} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, subtitle: event.target.value } })} /></label>
-              {profile.role === "owner" && (
-                <label>
-                  Brand theme colour
-                  <input
-                    type="color"
-                    value={branchForm.invoice_settings.theme_color || "#243e70"}
-                    onChange={(event) =>
-                      setBranchForm({
-                        ...branchForm,
-                        invoice_settings: {
-                          ...branchForm.invoice_settings,
-                          theme_color: event.target.value,
-                        },
-                      })
-                    }
-                    style={{ height: "40px", padding: "3px" }}
-                  />
-                </label>
-              )}
-              <label>WhatsApp<input maxLength={100} value={branchForm.social_media.whatsapp} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, whatsapp: event.target.value } })} placeholder="Phone number or WhatsApp link" /></label>
-              <label>Instagram<input maxLength={100} value={branchForm.social_media.instagram} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, instagram: event.target.value } })} placeholder="Instagram profile or handle" /></label>
-              <label>Facebook<input maxLength={100} value={branchForm.social_media.facebook} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, facebook: event.target.value } })} placeholder="Facebook page or profile" /></label>
-              <label className="module-wide">Footer message<textarea rows={2} maxLength={300} value={branchForm.invoice_settings.footer} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, footer: event.target.value } })} placeholder="Optional note printed at the bottom of the invoice" /></label>
-              <label className="invoice-setting-toggle"><input type="checkbox" checked={branchForm.invoice_settings.show_logo} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, show_logo: event.target.checked } })} />Show logo on invoice</label>
-              <label className="invoice-setting-toggle"><input type="checkbox" checked={branchForm.invoice_settings.show_gst_number} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, show_gst_number: event.target.checked } })} />Show branch GST number</label>
-              <label className="invoice-setting-toggle"><input type="checkbox" checked={branchForm.invoice_settings.show_warranty_serial} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, show_warranty_serial: event.target.checked } })} />Show warranty and serial details</label>
-            </div>
-          </fieldset>
-          <div className="module-wide module-actions">
-            <button className="module-primary" disabled={savingBranch || !selectedBranch}>
-              {savingBranch ? "Saving…" : "Save Branch & Invoice Settings"}
-            </button>
-            <button
-              type="button"
-              className="module-secondary"
-              disabled={!selectedBranch}
-              onClick={printTestReceipt}
-            >
-              Print test receipt
-            </button>
-          </div>
-        </form>
-      </section>
     </div>
   );
 }

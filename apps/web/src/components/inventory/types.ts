@@ -25,6 +25,7 @@ export type InventoryResponse = {
   summary: {
     total_products: number;
     total_units: number;
+    total_stock_value?: number;
     low_stock_products: number;
     out_of_stock_products: number;
   };

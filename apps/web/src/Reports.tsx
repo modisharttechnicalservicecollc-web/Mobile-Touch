@@ -2,8 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "./lib/api";
 import { downloadXlsxWorkbook, type XlsxSheet } from "./accountingExport";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
+import {
+  EmptyState,
+  PageHeader,
+  StatCard,
+  Tabs,
+} from "./components/ui/DesignSystem";
+import { useRememberedTab } from "./components/ui/useRememberedTab";
 
 type Preset = "today" | "7d" | "30d" | "month" | "custom";
+type ReportTab = "sales" | "profit" | "expenses" | "products";
 
 type ReportResponse = {
   from: string;
@@ -27,6 +35,13 @@ type ReportResponse = {
     amount: number;
     count: number;
   }>;
+  topProducts?: Array<{
+    product_id: string;
+    product_name: string;
+    product_code: string;
+    quantity: number;
+    amount: number;
+  }>;
   branches: Array<{ id: string; branch_code: string; branch_name: string }>;
 };
 
@@ -47,6 +62,11 @@ function localIsoDate(offsetDays = 0) {
 }
 
 export default function Reports({ role = "admin" }: { role?: string }) {
+  const [activeTab, setActiveTab] = useRememberedTab<ReportTab>(
+    "mt_tab_reports",
+    "sales",
+    ["sales", "profit", "expenses", "products"]
+  );
   const [preset, setPreset] = useState<Preset>("7d");
   const [fromDate, setFromDate] = useState(() => localIsoDate(-6));
   const [toDate, setToDate] = useState(() => localIsoDate(0));
@@ -137,32 +157,33 @@ export default function Reports({ role = "admin" }: { role?: string }) {
 
   return (
     <div className="module-page">
-      <div className="module-card">
-        <div className="module-heading" style={{ flexWrap: "wrap" }}>
-          <div>
-            <h2>Business Reports</h2>
-            <p>Sales, bills, gross profit, and expenses by category</p>
-          </div>
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="module-secondary"
-              disabled={loading}
-              onClick={() => void loadReport()}
-            >
-              {loading ? "Loading..." : "↻ Refresh"}
-            </button>
-            <button
-              type="button"
-              className="module-primary"
-              disabled={loading || !data}
-              onClick={exportExcel}
-            >
-              Export to Excel
-            </button>
-          </div>
-        </div>
+      <PageHeader
+        icon="📈"
+        title="Business Reports"
+        subtitle="Sales, bills, gross profit, expenses and top products"
+        secondaryActions={
+          <button
+            type="button"
+            className="module-secondary"
+            disabled={loading}
+            onClick={() => void loadReport()}
+          >
+            {loading ? "Loading..." : "↻ Refresh"}
+          </button>
+        }
+        primaryAction={
+          <button
+            type="button"
+            className="module-primary"
+            disabled={loading || !data}
+            onClick={exportExcel}
+          >
+            Export to Excel
+          </button>
+        }
+      />
 
+      <div className="module-card">
         <div className="module-filters" style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "end" }}>
           <div className="segmented-control" role="tablist" aria-label="Date range presets">
             {(
@@ -239,119 +260,251 @@ export default function Reports({ role = "admin" }: { role?: string }) {
       ) : data && (
         <>
           <div className="stats-grid">
-            <div className="stat-card">
-              <p>Total Sales</p>
-              <h2>{money(data.summary.totalSales)}</h2>
-            </div>
-            <div className="stat-card">
-              <p>Total Bills</p>
-              <h2>{data.summary.totalBills.toLocaleString("en-IN")}</h2>
-            </div>
-            <div className="stat-card">
-              <p>Gross Profit</p>
-              <h2>{money(data.summary.grossProfit)}</h2>
-              {data.summary.excludedProfitItemCount > 0 && (
-                <small>
-                  Excludes {data.summary.excludedProfitItemCount}{" "}
-                  {data.summary.excludedProfitItemCount === 1 ? "item" : "items"} without cost
-                </small>
-              )}
-            </div>
-            <div className="stat-card">
-              <p>Total Expenses</p>
-              <h2>{money(data.summary.totalExpenses)}</h2>
-            </div>
+            <StatCard
+              icon="💰"
+              tone="green"
+              label="Total Sales"
+              value={money(data.summary.totalSales)}
+            />
+            <StatCard
+              icon="🧾"
+              tone="blue"
+              label="Total Bills"
+              value={data.summary.totalBills.toLocaleString("en-IN")}
+            />
+            <StatCard
+              icon="📈"
+              tone="purple"
+              label="Gross Profit"
+              value={money(data.summary.grossProfit)}
+              note={
+                data.summary.excludedProfitItemCount > 0
+                  ? `Excludes ${data.summary.excludedProfitItemCount} ${data.summary.excludedProfitItemCount === 1 ? "item" : "items"} without cost`
+                  : undefined
+              }
+            />
+            <StatCard
+              icon="💸"
+              tone="orange"
+              label="Total Expenses"
+              value={money(data.summary.totalExpenses)}
+            />
           </div>
 
-          <div className="dashboard-two-col">
-            <section className="card">
-              <div className="card-header">
-                <div>
-                  <h2>Sales & Gross Profit</h2>
-                  <p>Daily comparison in ₹</p>
+          <Tabs<ReportTab>
+            ariaLabel="Report sections"
+            activeKey={activeTab}
+            onChange={setActiveTab}
+            items={[
+              { key: "sales", label: "Sales" },
+              { key: "profit", label: "Profit" },
+              { key: "expenses", label: "Expenses", count: data.expensesByCategory.length },
+              { key: "products", label: "Products", count: (data.topProducts || []).length },
+            ]}
+          />
+
+          {activeTab === "sales" && (
+            <div className="dashboard-two-col">
+              <section className="card">
+                <div className="card-header">
+                  <div>
+                    <h2>Bills Count</h2>
+                    <p>Completed bills per day</p>
+                  </div>
                 </div>
-                <div className="svp-legend">
-                  <span><i className="svp-dot svp-dot-sales" />Sales</span>
-                  <span><i className="svp-dot svp-dot-profit" />Profit</span>
-                </div>
-              </div>
-              {data.dailySeries.length === 0 ? (
-                <div className="empty-state">No sales recorded for this range.</div>
-              ) : (
-                <div className="chart-bars svp-bars">
-                  {data.dailySeries.slice(-14).map((d) => {
-                    const salesH = Math.max(4, Math.round((d.sales / maxDailySales) * 100));
-                    const profitH = Math.max(4, Math.round((Math.max(0, d.profit) / maxDailySales) * 100));
-                    return (
-                      <div key={d.date} className="chart-bar-col" title={`${d.date}: Sales ${money(d.sales)} · Profit ${money(d.profit)}`}>
-                        <div className="svp-pair">
-                          <div className="svp-bar-sales" style={{ height: `${salesH}%` }} />
-                          <div className="svp-bar-profit" style={{ height: `${profitH}%` }} />
+                {data.dailySeries.length === 0 ? (
+                  <EmptyState icon="🧾" message="No bills recorded for this range." />
+                ) : (
+                  <div className="chart-bars">
+                    {data.dailySeries.slice(-14).map((d) => {
+                      const isEmpty = d.bills <= 0;
+                      return (
+                        <div key={d.date} className="chart-bar-col" title={`${d.date}: ${d.bills} bills`}>
+                          <div
+                            className={`chart-bar-fill ${isEmpty ? "chart-bar-empty" : ""}`}
+                            style={isEmpty ? undefined : { height: `${Math.max(4, Math.round((d.bills / maxBills) * 100))}%` }}
+                          />
+                          <span className="chart-bar-label">{d.label}</span>
                         </div>
-                        <span className="chart-bar-label">{d.label}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
 
+              <section className="card">
+                <div className="card-header">
+                  <div>
+                    <h2>Daily Sales</h2>
+                    <p>Revenue in ₹</p>
+                  </div>
+                </div>
+                {data.dailySeries.length === 0 ? (
+                  <EmptyState icon="💰" message="No sales recorded for this range." />
+                ) : (
+                  <div style={{ overflowX: "auto" }}>
+                    <table className="mobile-stack-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+                      <thead>
+                        <tr style={{ background: "var(--bg-muted)", textAlign: "left" }}>
+                          <th style={{ padding: "10px" }}>Date</th>
+                          <th style={{ padding: "10px" }}>Bills</th>
+                          <th style={{ padding: "10px" }}>Sales</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.dailySeries.map((d) => (
+                          <tr key={d.date} style={{ borderTop: "1px solid var(--border-color)" }}>
+                            <td data-label="Date" style={{ padding: "10px" }}>{d.date}</td>
+                            <td data-label="Bills" style={{ padding: "10px" }}>{d.bills}</td>
+                            <td data-label="Sales" style={{ padding: "10px", fontWeight: 700 }}>{money(d.sales)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {activeTab === "profit" && (
+            <div className="dashboard-two-col">
+              <section className="card">
+                <div className="card-header">
+                  <div>
+                    <h2>Sales & Gross Profit</h2>
+                    <p>Daily comparison in ₹</p>
+                  </div>
+                  <div className="svp-legend">
+                    <span><i className="svp-dot svp-dot-sales" />Sales</span>
+                    <span><i className="svp-dot svp-dot-profit" />Profit</span>
+                  </div>
+                </div>
+                {data.dailySeries.length === 0 ? (
+                  <EmptyState icon="📈" message="No sales recorded for this range." />
+                ) : (
+                  <div className="chart-bars svp-bars">
+                    {data.dailySeries.slice(-14).map((d) => {
+                      const salesH = Math.max(4, Math.round((d.sales / maxDailySales) * 100));
+                      const profitH = Math.max(4, Math.round((Math.max(0, d.profit) / maxDailySales) * 100));
+                      return (
+                        <div key={d.date} className="chart-bar-col" title={`${d.date}: Sales ${money(d.sales)} · Profit ${money(d.profit)}`}>
+                          <div className="svp-pair">
+                            <div className="svp-bar-sales" style={{ height: `${salesH}%` }} />
+                            <div className="svp-bar-profit" style={{ height: `${profitH}%` }} />
+                          </div>
+                          <span className="chart-bar-label">{d.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section className="card">
+                <div className="card-header">
+                  <div>
+                    <h2>Daily Profit Breakdown</h2>
+                    <p>Sales vs gross profit</p>
+                  </div>
+                </div>
+                {data.dailySeries.length === 0 ? (
+                  <EmptyState icon="📈" message="No profit data for this range." />
+                ) : (
+                  <div style={{ overflowX: "auto" }}>
+                    <table className="mobile-stack-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+                      <thead>
+                        <tr style={{ background: "var(--bg-muted)", textAlign: "left" }}>
+                          <th style={{ padding: "10px" }}>Date</th>
+                          <th style={{ padding: "10px" }}>Sales</th>
+                          <th style={{ padding: "10px" }}>Gross Profit</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.dailySeries.map((d) => (
+                          <tr key={d.date} style={{ borderTop: "1px solid var(--border-color)" }}>
+                            <td data-label="Date" style={{ padding: "10px" }}>{d.date}</td>
+                            <td data-label="Sales" style={{ padding: "10px" }}>{money(d.sales)}</td>
+                            <td data-label="Gross Profit" style={{ padding: "10px", fontWeight: 700 }}>{money(d.profit)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {activeTab === "expenses" && (
             <section className="card">
               <div className="card-header">
                 <div>
-                  <h2>Bills Count</h2>
-                  <p>Completed bills per day</p>
+                  <h2>Expenses by Category</h2>
+                  <p>Breakdown for {data.from} to {data.to}</p>
                 </div>
               </div>
-              {data.dailySeries.length === 0 ? (
-                <div className="empty-state">No bills recorded for this range.</div>
+              {data.expensesByCategory.length === 0 ? (
+                <EmptyState icon="💸" message="No expenses recorded in this date range." />
               ) : (
-                <div className="chart-bars">
-                  {data.dailySeries.slice(-14).map((d) => {
-                    const isEmpty = d.bills <= 0;
+                <div className="split-list">
+                  {data.expensesByCategory.map((cat) => {
+                    const pct = Math.round((cat.amount / maxExpense) * 100);
                     return (
-                      <div key={d.date} className="chart-bar-col" title={`${d.date}: ${d.bills} bills`}>
-                        <div
-                          className={`chart-bar-fill ${isEmpty ? "chart-bar-empty" : ""}`}
-                          style={isEmpty ? undefined : { height: `${Math.max(4, Math.round((d.bills / maxBills) * 100))}%` }}
-                        />
-                        <span className="chart-bar-label">{d.label}</span>
+                      <div className="split-row" key={cat.category_name}>
+                        <div className="split-row-top">
+                          <span>{cat.category_name} ({cat.count})</span>
+                          <strong>{money(cat.amount)}</strong>
+                        </div>
+                        <div className="split-track">
+                          <div className="split-fill" style={{ width: `${pct}%` }} />
+                        </div>
                       </div>
                     );
                   })}
                 </div>
               )}
             </section>
-          </div>
+          )}
 
-          <section className="card">
-            <div className="card-header">
-              <div>
-                <h2>Expenses by Category</h2>
-                <p>Breakdown for {data.from} to {data.to}</p>
+          {activeTab === "products" && (
+            <section className="card">
+              <div className="card-header">
+                <div>
+                  <h2>Top Selling Products</h2>
+                  <p>By quantity sold from {data.from} to {data.to}</p>
+                </div>
               </div>
-            </div>
-            {data.expensesByCategory.length === 0 ? (
-              <div className="empty-state">No expenses recorded in this date range.</div>
-            ) : (
-              <div className="split-list">
-                {data.expensesByCategory.map((cat) => {
-                  const pct = Math.round((cat.amount / maxExpense) * 100);
-                  return (
-                    <div className="split-row" key={cat.category_name}>
-                      <div className="split-row-top">
-                        <span>{cat.category_name} ({cat.count})</span>
-                        <strong>{money(cat.amount)}</strong>
-                      </div>
-                      <div className="split-track">
-                        <div className="split-fill" style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+              {(data.topProducts || []).length === 0 ? (
+                <EmptyState icon="📱" message="No products sold in this date range." />
+              ) : (
+                <div style={{ overflowX: "auto" }}>
+                  <table className="mobile-stack-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+                    <thead>
+                      <tr style={{ background: "var(--bg-muted)", textAlign: "left" }}>
+                        <th style={{ padding: "10px" }}>Product</th>
+                        <th style={{ padding: "10px" }}>Code</th>
+                        <th style={{ padding: "10px" }}>Qty Sold</th>
+                        <th style={{ padding: "10px" }}>Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(data.topProducts || []).map((item) => (
+                        <tr key={item.product_id} style={{ borderTop: "1px solid var(--border-color)" }}>
+                          <td data-label="Product" style={{ padding: "10px" }}>
+                            <strong>{item.product_name}</strong>
+                          </td>
+                          <td data-label="Code" style={{ padding: "10px" }}>{item.product_code || "—"}</td>
+                          <td data-label="Qty Sold" style={{ padding: "10px", fontWeight: 700 }}>{item.quantity}</td>
+                          <td data-label="Amount" style={{ padding: "10px", fontWeight: 700 }}>{money(item.amount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
         </>
       )}
 

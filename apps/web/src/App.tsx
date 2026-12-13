@@ -840,7 +840,10 @@ function AppShell() {
                 <StaffUsers />
               ) : active === "Settings" &&
                 (profile.role === "owner" || profile.role === "admin") ? (
-                <Settings onBrandingUpdated={() => void refreshBranding(profile.branch_id)} />
+                <Settings
+                  onBrandingUpdated={() => void refreshBranding(profile.branch_id)}
+                  onNavigate={handleNavigate}
+                />
               ) : (
                 <Billing userId={session.user.id} />
               )}

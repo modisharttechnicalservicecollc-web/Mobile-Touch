@@ -11,6 +11,7 @@
     "test": "node --test src/components/billing/billingMath.test.ts src/components/billing/barcodeScanner.test.ts src/components/billing/whatsappShare.test.ts src/components/billing/billingDraft.test.ts src/lib/authSessionTransition.test.ts src/accountingExport.test.ts"
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.2",
     "@supabase/supabase-js": "^2.120.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

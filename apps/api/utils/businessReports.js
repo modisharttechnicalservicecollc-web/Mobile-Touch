@@ -68,6 +68,29 @@ function computeBusinessReport({
     (a, b) => b.amount - a.amount
   );
 
+  const productMap = new Map();
+  for (const sale of completedSales) {
+    for (const item of sale.sale_items || []) {
+      const pid = item.product_id;
+      if (!pid) continue;
+      const qty = Number(item.quantity || 0);
+      const amount = Number(item.line_total ?? Number(item.selling_price || 0) * qty);
+      const existing = productMap.get(pid) || {
+        product_id: pid,
+        product_name: item.products?.product_name || item.product_name || "Unknown Product",
+        product_code: item.products?.product_code || item.product_code || "",
+        quantity: 0,
+        amount: 0,
+      };
+      existing.quantity += qty;
+      existing.amount = round2(existing.amount + amount);
+      productMap.set(pid, existing);
+    }
+  }
+  const topProducts = Array.from(productMap.values())
+    .sort((a, b) => b.quantity - a.quantity || b.amount - a.amount)
+    .slice(0, 15);
+
   return {
     summary: {
       totalSales,
@@ -78,6 +101,7 @@ function computeBusinessReport({
     },
     dailySeries,
     expensesByCategory,
+    topProducts,
   };
 }
 
