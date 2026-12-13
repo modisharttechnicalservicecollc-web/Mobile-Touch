@@ -24,7 +24,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"] }), async (req
 
     let query = supabaseAdmin
       .from("sales")
-      .select("*")
+      .select("*, branches(branch_code, branch_name)")
       .order("invoice_date", { ascending: false })
       .limit(limit);
 

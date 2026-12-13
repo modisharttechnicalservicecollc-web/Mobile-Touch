@@ -50,7 +50,13 @@ type BranchOption = {
 type GlobalSearchResults = {
   products: Array<{ id: string; product_code: string; product_name: string; selling_price: number }>;
   customers: Array<{ id: string; customer_name: string; mobile: string }>;
-  invoices: Array<{ id: string; invoice_number: string; customer_name: string | null; grand_total: number }>;
+  invoices: Array<{
+    id: string;
+    invoice_number: string;
+    customer_name: string | null;
+    grand_total: number;
+    branches?: { branch_code: string } | null;
+  }>;
 };
 
 type MenuSection = {
@@ -656,7 +662,10 @@ function AppShell() {
                                 className="global-search-item"
                                 onClick={() => handleNavigate(profile.role === "staff" ? "Billing" : "Sales Reports")}
                               >
-                                <span>{inv.invoice_number}</span>
+                                <span>
+                                  {inv.invoice_number}
+                                  {inv.branches?.branch_code ? ` (${inv.branches.branch_code})` : ""}
+                                </span>
                                 <small>₹{Number(inv.grand_total || 0).toLocaleString("en-IN")}</small>
                               </button>
                             ))}

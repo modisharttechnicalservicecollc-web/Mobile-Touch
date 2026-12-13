@@ -59,6 +59,10 @@ export default function Expenses({ role, branchId }: { role: "owner" | "admin"; 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [showCategoryManager, setShowCategoryManager] = useState(false);
+  const [allCategories, setAllCategories] = useState<Array<Category & { is_active?: boolean }>>([]);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [categorySaving, setCategorySaving] = useState(false);
 
   const loadExpenses = useCallback(async () => {
     try {
@@ -103,6 +107,51 @@ export default function Expenses({ role, branchId }: { role: "owner" | "admin"; 
     [expenses],
   );
 
+  async function loadAllCategories() {
+    try {
+      const res = await apiFetch<{ categories: Array<Category & { is_active?: boolean }> }>(
+        "/api/expenses/categories"
+      );
+      setAllCategories(res.categories || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load categories.");
+    }
+  }
+
+  async function handleAddCategory(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!newCategoryName.trim()) return;
+    try {
+      setCategorySaving(true);
+      setError("");
+      await apiFetch("/api/expenses/categories", {
+        method: "POST",
+        body: JSON.stringify({ category_name: newCategoryName.trim() }),
+      });
+      setNewCategoryName("");
+      await Promise.all([loadAllCategories(), loadExpenses()]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to add category.");
+    } finally {
+      setCategorySaving(false);
+    }
+  }
+
+  async function handleToggleCategory(cat: Category & { is_active?: boolean }) {
+    try {
+      setCategorySaving(true);
+      await apiFetch(`/api/expenses/categories/${cat.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_active: cat.is_active === false }),
+      });
+      await Promise.all([loadAllCategories(), loadExpenses()]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update category.");
+    } finally {
+      setCategorySaving(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -138,7 +187,51 @@ export default function Expenses({ role, branchId }: { role: "owner" | "admin"; 
       <section className="module-card">
         <div className="module-heading">
           <div><h2>Record an Expense</h2><p>Enter the expense details and assign them to a branch.</p></div>
+          <button
+            type="button"
+            className="module-secondary"
+            onClick={() => {
+              const next = !showCategoryManager;
+              setShowCategoryManager(next);
+              if (next) void loadAllCategories();
+            }}
+          >
+            {showCategoryManager ? "Close Categories" : "Manage categories"}
+          </button>
         </div>
+        {showCategoryManager && (
+          <div style={{ marginBottom: "18px", padding: "14px", borderRadius: "10px", border: "1px solid var(--border-color, #e2e8f0)", background: "var(--bg-muted, #f8fafc)" }}>
+            <form onSubmit={handleAddCategory} style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "12px" }}>
+              <input
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                placeholder="New expense category..."
+                minLength={2}
+                maxLength={100}
+                required
+                style={{ flex: "1 1 200px", padding: "8px 10px", borderRadius: "7px", border: "1px solid var(--border-color, #cbd5e1)" }}
+              />
+              <button type="submit" className="module-primary" disabled={categorySaving}>
+                {categorySaving ? "Saving..." : "+ Add Category"}
+              </button>
+            </form>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              {allCategories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  className="module-secondary"
+                  disabled={categorySaving}
+                  onClick={() => void handleToggleCategory(cat)}
+                  style={{ opacity: cat.is_active === false ? 0.55 : 1 }}
+                  title={cat.is_active === false ? "Click to activate" : "Click to deactivate"}
+                >
+                  {cat.category_name} {cat.is_active === false ? "(Inactive)" : "✓"}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <form className="module-form" onSubmit={handleSubmit}>
           <label>Expense title<input required minLength={2} maxLength={120} value={form.expense_title} onChange={(e) => setForm({ ...form, expense_title: e.target.value })} placeholder="For example: Electricity bill" /></label>
           <label>Amount (₹)<input required type="number" min="0.01" step="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="0.00" /></label>

@@ -25,6 +25,7 @@ type Sale = {
   grand_total: number;
   status: string;
   cancellation_reason: string | null;
+  branches?: { branch_code: string; branch_name: string } | null;
 };
 
 type BillDetailData = {
@@ -832,6 +833,7 @@ export default function SalesReports({
                 <tr style={{ background: "#f1f5f9" }}>
                   {[
                     "Invoice",
+                    "Branch",
                     "Date",
                     "Customer",
                     "Mobile",
@@ -868,6 +870,10 @@ export default function SalesReports({
                     <tr key={sale.id} style={{ borderTop: "1px solid #e2e8f0" }}>
                       <td style={{ padding: "14px 10px", color: "#172033", fontWeight: 600 }}>
                         {sale.invoice_number}
+                      </td>
+
+                      <td style={{ padding: "14px 10px", color: "#526277", whiteSpace: "nowrap" }}>
+                        {sale.branches?.branch_code || "—"}
                       </td>
 
                       <td style={{ padding: "14px 10px", color: "#526277", whiteSpace: "nowrap" }}>

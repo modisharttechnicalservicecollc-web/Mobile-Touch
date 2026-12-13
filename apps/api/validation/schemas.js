@@ -75,6 +75,7 @@ const createProductSchema = z.object({
   category_id: uuidSchema.nullable().optional(),
   selling_price: z.coerce.number().min(0, "Selling price cannot be negative."),
   opening_stock: z.coerce.number().int("Opening stock must be a whole number.").min(0, "Opening stock cannot be negative.").optional(),
+  low_stock_level: z.coerce.number().int("Low stock level must be a whole number.").min(0, "Low stock level cannot be negative.").optional(),
   branch_id: uuidSchema.nullable().optional(),
 });
 
@@ -87,6 +88,8 @@ const updateProductSchema = z.object({
   compatible_models: z.string().trim().max(300, "Compatible models cannot exceed 300 characters.").nullable().optional(),
   category_id: uuidSchema.nullable().optional(),
   selling_price: z.coerce.number().min(0).optional(),
+  low_stock_level: z.coerce.number().int("Low stock level must be a whole number.").min(0).optional(),
+  branch_id: uuidSchema.nullable().optional(),
   is_active: z.boolean().optional(),
 });
 

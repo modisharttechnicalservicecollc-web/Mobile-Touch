@@ -3,8 +3,27 @@ const router = express.Router();
 const supabaseAdmin = require("../supabase");
 const { authenticate } = require("../middleware/authMiddleware");
 const { validateBody } = require("../middleware/validateBody");
-const { createExpenseSchema } = require("../validation/schemas");
+const { validateUuidParam } = require("../middleware/validateUuid");
+const {
+  createExpenseSchema,
+  createCategorySchema,
+  updateCategorySchema,
+} = require("../validation/schemas");
 const { sendSuccess, sendError } = require("../utils/apiResponse");
+
+const DEFAULT_EXPENSE_CATEGORIES = [
+  "Rent",
+  "Electricity",
+  "Salaries",
+  "Internet/Phone",
+  "Tea & Snacks",
+  "Transport",
+  "Packaging",
+  "Repairs",
+  "Other",
+];
+
+router.param("categoryId", validateUuidParam("categoryId"));
 
 router.get("/", authenticate({ roles: ["owner", "admin"] }), async (req, res) => {
   try {
@@ -58,11 +77,27 @@ router.get("/", authenticate({ roles: ["owner", "admin"] }), async (req, res) =>
     if (categoriesResult.error) throw categoriesResult.error;
     if (branchesResult.error) throw branchesResult.error;
 
+    let categories = categoriesResult.data || [];
+    if (categories.length === 0) {
+      await supabaseAdmin
+        .from("expense_categories")
+        .upsert(
+          DEFAULT_EXPENSE_CATEGORIES.map((name) => ({ category_name: name, is_active: true })),
+          { onConflict: "category_name", ignoreDuplicates: true }
+        );
+      const { data: seeded } = await supabaseAdmin
+        .from("expense_categories")
+        .select("id, category_name")
+        .eq("is_active", true)
+        .order("category_name");
+      categories = seeded || [];
+    }
+
     return sendSuccess(res, {
       message: "Expenses loaded.",
       data: {
         expenses: expensesResult.data || [],
-        categories: categoriesResult.data || [],
+        categories,
         branches: branchesResult.data || [],
         role: req.profile.role,
         branch_id: req.profile.branch_id,
@@ -204,6 +239,87 @@ router.post(
         status: 500,
         message: "Unable to save expense.",
         logLabel: "Expenses POST error:",
+        error,
+      });
+    }
+  }
+);
+
+router.get("/categories", authenticate({ roles: ["owner", "admin"] }), async (_req, res) => {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from("expense_categories")
+      .select("id, category_name, is_active")
+      .order("category_name");
+    if (error) throw error;
+    return sendSuccess(res, { message: "Expense categories loaded.", data: { categories: data || [] } });
+  } catch (error) {
+    return sendError(res, {
+      status: 500,
+      message: "Unable to load expense categories.",
+      logLabel: "Expense categories GET error:",
+      error,
+    });
+  }
+});
+
+router.post(
+  "/categories",
+  authenticate({ roles: ["owner", "admin"] }),
+  validateBody(createCategorySchema),
+  async (req, res) => {
+    try {
+      const name = String(req.validatedBody.category_name || "").trim();
+      const { data, error } = await supabaseAdmin
+        .from("expense_categories")
+        .insert({ category_name: name, is_active: true })
+        .select("id, category_name, is_active")
+        .single();
+      if (error) {
+        if (error.code === "23505") {
+          return sendError(res, { status: 409, message: "This expense category already exists." });
+        }
+        throw error;
+      }
+      return sendSuccess(res, { status: 201, message: "Category created.", data: { category: data } });
+    } catch (error) {
+      return sendError(res, {
+        status: 500,
+        message: "Unable to create expense category.",
+        logLabel: "Expense category POST error:",
+        error,
+      });
+    }
+  }
+);
+
+router.patch(
+  "/categories/:categoryId",
+  authenticate({ roles: ["owner", "admin"] }),
+  validateBody(updateCategorySchema),
+  async (req, res) => {
+    try {
+      const updates = {};
+      if (req.validatedBody.category_name !== undefined) {
+        updates.category_name = String(req.validatedBody.category_name).trim();
+      }
+      if (req.validatedBody.is_active !== undefined) {
+        updates.is_active = Boolean(req.validatedBody.is_active);
+      }
+      const { data, error } = await supabaseAdmin
+        .from("expense_categories")
+        .update(updates)
+        .eq("id", req.params.categoryId)
+        .select("id, category_name, is_active")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return sendError(res, { status: 404, message: "Category not found." });
+      return sendSuccess(res, { message: "Category updated.", data: { category: data } });
+    } catch (error) {
+      return sendError(res, {
+        status: 500,
+        message: "Unable to update expense category.",
+        logLabel: "Expense category PATCH error:",
         error,
       });
     }

@@ -64,6 +64,7 @@ type Sale = {
   grand_total: number | string;
   status: "completed" | "cancelled";
   invoice_date: string;
+  branches?: { branch_code: string; branch_name: string } | null;
   sale_items: SaleItem[];
 };
 
@@ -457,13 +458,14 @@ export default function Dashboard({
               <h2>Sales Trend</h2>
               <p>Completed sales in Indian Rupees (₹)</p>
             </div>
-            <div style={{ display: "flex", gap: "6px" }}>
+            <div className="segmented-control" role="tablist" aria-label="Sales trend period">
               {(["daily", "weekly", "monthly"] as const).map((tab) => (
                 <button
                   key={tab}
                   type="button"
-                  className={chartTab === tab ? "module-primary" : "module-secondary"}
-                  style={{ padding: "5px 10px", fontSize: "12px" }}
+                  role="tab"
+                  aria-selected={chartTab === tab}
+                  className={`segmented-btn ${chartTab === tab ? "active" : ""}`}
                   onClick={() => setChartTab(tab)}
                 >
                   {tab.charAt(0).toUpperCase() + tab.slice(1)}
@@ -479,10 +481,10 @@ export default function Dashboard({
           ) : (
             <div className="chart-bars">
               {chartSeries.map((point) => {
-                const heightPct = Math.max(
-                  4,
-                  Math.round((point.sales / maxChartSales) * 100)
-                );
+                const isEmpty = point.sales <= 0;
+                const heightPct = isEmpty
+                  ? 0
+                  : Math.max(4, Math.round((point.sales / maxChartSales) * 100));
                 return (
                   <div
                     key={point.label}
@@ -490,8 +492,8 @@ export default function Dashboard({
                     title={`${point.label}: ${money(point.sales)} (${point.bills} bills)`}
                   >
                     <div
-                      className="chart-bar-fill"
-                      style={{ height: `${heightPct}%` }}
+                      className={`chart-bar-fill ${isEmpty ? "chart-bar-empty" : ""}`}
+                      style={isEmpty ? undefined : { height: `${heightPct}%` }}
                     />
                     <span className="chart-bar-label">{point.label}</span>
                   </div>
@@ -593,13 +595,14 @@ export default function Dashboard({
             <h2>Top Selling Products</h2>
             <p>Top 5 items by quantity sold</p>
           </div>
-          <div style={{ display: "flex", gap: "6px" }}>
+          <div className="segmented-control" role="tablist" aria-label="Top products range">
             {(["today", "week"] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
-                className={topTab === tab ? "module-primary" : "module-secondary"}
-                style={{ padding: "5px 10px", fontSize: "12px" }}
+                role="tab"
+                aria-selected={topTab === tab}
+                className={`segmented-btn ${topTab === tab ? "active" : ""}`}
                 onClick={() => setTopTab(tab)}
               >
                 {tab === "today" ? "Today" : "This Week"}
@@ -686,10 +689,10 @@ export default function Dashboard({
             </div>
             <button
               type="button"
-              className="module-secondary"
+              className="link-btn"
               onClick={() => onNavigate("Sales Reports")}
             >
-              View All
+              View All →
             </button>
           </div>
 
@@ -703,6 +706,7 @@ export default function Dashboard({
                 <thead>
                   <tr>
                     <th>Invoice</th>
+                    <th>Branch</th>
                     <th>Customer</th>
                     <th>Total</th>
                     <th>Status</th>
@@ -716,6 +720,7 @@ export default function Dashboard({
                         <td>
                           <strong>{sale.invoice_number || "—"}</strong>
                         </td>
+                        <td>{sale.branches?.branch_code || "—"}</td>
                         <td>{sale.customer_name || "Walk-in"}</td>
                         <td>
                           <strong>{money(Number(sale.grand_total || 0))}</strong>

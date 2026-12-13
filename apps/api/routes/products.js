@@ -259,7 +259,7 @@ router.get("/", authenticate({ roles: ["owner", "admin"], allowNative: true }), 
         photo_url: product.photo_path ? photoUrls.get(product.photo_path) || null : null,
         selling_price: Number(product.selling_price),
         stock: Number(branchStock?.quantity || 0),
-        low_stock_level: Number(branchStock?.low_stock_level ?? 1),
+        low_stock_level: Number(branchStock?.low_stock_level ?? 5),
       };
     });
 
@@ -387,13 +387,18 @@ router.post("/", authenticate({ roles: ["owner", "admin"], allowNative: true }),
 
     if (insertError) throw insertError;
 
+    const parsedLowStockLevel =
+      req.body.low_stock_level !== undefined && req.body.low_stock_level !== null && req.body.low_stock_level !== ""
+        ? Math.max(0, Math.floor(Number(req.body.low_stock_level)))
+        : 5;
+
     const { error: stockError } = await supabaseAdmin
       .from("branch_stock")
       .insert({
         branch_id,
         product_id: product.id,
         quantity: 0,
-        low_stock_level: 1,
+        low_stock_level: Number.isFinite(parsedLowStockLevel) ? parsedLowStockLevel : 5,
       });
 
     if (stockError) {
@@ -560,6 +565,24 @@ if (
       .single();
 
     if (error) throw error;
+
+    const targetBranchId =
+      req.profile.role === "admin" ? req.profile.branch_id : req.body.branch_id;
+    if (
+      req.body.low_stock_level !== undefined &&
+      req.body.low_stock_level !== null &&
+      req.body.low_stock_level !== "" &&
+      targetBranchId
+    ) {
+      const nextLevel = Math.max(0, Math.floor(Number(req.body.low_stock_level)));
+      if (Number.isFinite(nextLevel)) {
+        await supabaseAdmin
+          .from("branch_stock")
+          .update({ low_stock_level: nextLevel })
+          .eq("product_id", req.params.id)
+          .eq("branch_id", targetBranchId);
+      }
+    }
 
     return sendSuccess(res, { message: "Product updated successfully", data: { product } });
   } catch (error) {

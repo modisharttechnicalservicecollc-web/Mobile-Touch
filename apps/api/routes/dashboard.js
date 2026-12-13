@@ -183,7 +183,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
       (() => {
         let query = supabaseAdmin
           .from("sales")
-          .select("id, branch_id, invoice_number, customer_name, customer_mobile, payment_method, grand_total, status, invoice_date, sale_items(quantity, products(product_name))")
+          .select("id, branch_id, invoice_number, customer_name, customer_mobile, payment_method, grand_total, status, invoice_date, branches(branch_code, branch_name), sale_items(quantity, products(product_name))")
           .order("invoice_date", { ascending: false })
           .limit(8);
         if (branchFilter) query = query.eq("branch_id", branchFilter);
@@ -282,7 +282,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
       .filter((row) =>
         row.products?.is_active !== false &&
         row.branches?.is_active !== false &&
-        Number(row.quantity ?? 0) <= Number(row.low_stock_level ?? 1)
+        Number(row.quantity ?? 0) <= Number(row.low_stock_level ?? 5)
       )
       .map((row) => ({
         branch_id: row.branch_id,
@@ -292,7 +292,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
         product_code: row.products?.product_code || "",
         product_name: row.products?.product_name || "Product",
         quantity: Number(row.quantity ?? 0),
-        low_stock_level: Number(row.low_stock_level ?? 1),
+        low_stock_level: Number(row.low_stock_level ?? 5),
       }));
 
     const outOfStockItems = allLowStock.filter((item) => item.quantity <= 0);

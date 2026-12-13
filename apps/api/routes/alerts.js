@@ -113,7 +113,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"] }), async (req
     for (const row of stockRes.data || []) {
       if (row.products?.is_active === false || row.branches?.is_active === false) continue;
       const qty = Number(row.quantity ?? 0);
-      const level = Number(row.low_stock_level ?? 1);
+      const level = Number(row.low_stock_level ?? 5);
       if (qty <= 0) {
         outOfStockCount += 1;
       } else if (qty <= level) {

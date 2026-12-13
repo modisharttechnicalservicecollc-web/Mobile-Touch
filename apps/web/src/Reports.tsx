@@ -164,7 +164,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
         </div>
 
         <div className="module-filters" style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "end" }}>
-          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+          <div className="segmented-control" role="tablist" aria-label="Date range presets">
             {(
               [
                 ["today", "Today"],
@@ -177,7 +177,9 @@ export default function Reports({ role = "admin" }: { role?: string }) {
               <button
                 key={key}
                 type="button"
-                className={preset === key ? "module-primary" : "module-secondary"}
+                role="tab"
+                aria-selected={preset === key}
+                className={`segmented-btn ${preset === key ? "active" : ""}`}
                 onClick={() => applyPreset(key)}
               >
                 {label}
@@ -305,12 +307,18 @@ export default function Reports({ role = "admin" }: { role?: string }) {
                 <div className="empty-state">No bills recorded for this range.</div>
               ) : (
                 <div className="chart-bars">
-                  {data.dailySeries.slice(-14).map((d) => (
-                    <div key={d.date} className="chart-bar-col" title={`${d.date}: ${d.bills} bills`}>
-                      <div className="chart-bar-fill" style={{ height: `${Math.max(4, Math.round((d.bills / maxBills) * 100))}%` }} />
-                      <span className="chart-bar-label">{d.label}</span>
-                    </div>
-                  ))}
+                  {data.dailySeries.slice(-14).map((d) => {
+                    const isEmpty = d.bills <= 0;
+                    return (
+                      <div key={d.date} className="chart-bar-col" title={`${d.date}: ${d.bills} bills`}>
+                        <div
+                          className={`chart-bar-fill ${isEmpty ? "chart-bar-empty" : ""}`}
+                          style={isEmpty ? undefined : { height: `${Math.max(4, Math.round((d.bills / maxBills) * 100))}%` }}
+                        />
+                        <span className="chart-bar-label">{d.label}</span>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </section>

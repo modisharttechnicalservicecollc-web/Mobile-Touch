@@ -334,6 +334,68 @@ button {
   transition: height 150ms ease;
 }
 
+.chart-bar-empty,
+.svp-bar-empty {
+  height: 2px !important;
+  min-height: 2px;
+  opacity: 0.25;
+  border-radius: 1px;
+}
+
+.segmented-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg-muted, #f1f5f9);
+  border: 1px solid var(--border-color, #e2e8f0);
+  flex-wrap: wrap;
+}
+
+.segmented-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #526277);
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.segmented-btn.active {
+  background: var(--brand-primary, #243e70);
+  color: #ffffff;
+}
+
+.link-btn {
+  border: none;
+  background: transparent;
+  color: var(--brand-primary, #243e70);
+  padding: 4px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+.card-header {
+  text-align: left;
+  flex-wrap: wrap;
+}
+
+.card-header h2,
+.card-header p,
+.module-heading h2,
+.module-heading p {
+  overflow-wrap: anywhere;
+}
+
 .blue { background: #e8f1fc; color: #2865a3; }
 .green { background: #e7f6ed; color: #21834d; }
 .orange { background: #fff2e4; color: #c07825; }
@@ -1486,8 +1548,33 @@ td strong {
   }
 
   .stats-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .stat-card {
+    padding: 14px;
+    min-width: 0;
+  }
+
+  .stat-card h2 {
+    font-size: 17px;
+    overflow-wrap: anywhere;
+  }
+
+  .stat-card small {
+    overflow-wrap: anywhere;
+  }
+
+  .chart-bars {
+    gap: 4px;
+  }
+
+  .chart-bar-label {
+    font-size: 9px;
+    transform: rotate(-35deg);
+    transform-origin: center;
+    white-space: nowrap;
   }
 
   .module-form,

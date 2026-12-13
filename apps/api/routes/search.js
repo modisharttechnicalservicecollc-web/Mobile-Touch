@@ -74,7 +74,7 @@ router.get(
 
       let salesQuery = supabaseAdmin
         .from("sales")
-        .select("id, invoice_number, customer_name, grand_total, status, invoice_date, branch_id")
+        .select("id, invoice_number, customer_name, grand_total, status, invoice_date, branch_id, branches(branch_code)")
         .or(`invoice_number.ilike.%${safeTerm}%,customer_name.ilike.%${safeTerm}%`)
         .order("invoice_date", { ascending: false })
         .limit(10);

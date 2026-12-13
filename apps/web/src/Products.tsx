@@ -42,6 +42,7 @@ const emptyForm = {
   compatible_models: "",
   category_id: "",
   selling_price: "",
+  low_stock_level: "5",
 };
 
 export default function Products() {
@@ -207,6 +208,7 @@ const [categorySaving, setCategorySaving] = useState(false);
       compatible_models: product.compatible_models || "",
       category_id: product.category_id || "",
       selling_price: String(product.selling_price),
+      low_stock_level: String(product.low_stock_level ?? 5),
     });
 
     setError("");
@@ -256,7 +258,8 @@ const [categorySaving, setCategorySaving] = useState(false);
         compatible_models: form.compatible_models.trim() || null,
         category_id: form.category_id || null,
         selling_price: Number(form.selling_price),
-        ...(!editingId ? { branch_id: branchId } : {}),
+        low_stock_level: Math.max(0, Math.floor(Number(form.low_stock_level || 5))),
+        branch_id: branchId,
       };
 
       const url = editingId
@@ -736,6 +739,20 @@ const [categorySaving, setCategorySaving] = useState(false);
                   }
                   placeholder="0.00"
                   required
+                />
+              </label>
+
+              <label>
+                Low Stock Alert Level
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={form.low_stock_level}
+                  onChange={(e) =>
+                    updateField("low_stock_level", e.target.value)
+                  }
+                  placeholder="5"
                 />
               </label>
 
