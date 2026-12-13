@@ -717,7 +717,7 @@ export default function Dashboard({
                     const isCancelled = sale.status === "cancelled";
                     return (
                       <tr key={sale.id}>
-                        <td>
+                        <td style={{ whiteSpace: "nowrap" }}>
                           <strong>{sale.invoice_number || "—"}</strong>
                         </td>
                         <td>{sale.branches?.branch_code || "—"}</td>
@@ -757,7 +757,7 @@ export default function Dashboard({
             <div className="empty-state">All stocked items are healthy.</div>
           ) : (
             <div className="table-scroll">
-              <table>
+              <table className="mobile-stack-table">
                 <thead>
                   <tr>
                     <th>Product</th>
@@ -772,15 +772,19 @@ export default function Dashboard({
                     const isOut = item.quantity <= 0;
                     return (
                       <tr key={`${item.branch_id}-${item.product_id}`}>
-                        <td>
-                          <strong>{item.product_name}</strong>
-                          <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
-                            {item.product_code}
+                        <td data-label="Product">
+                          <div>
+                            <strong>{item.product_name}</strong>
+                            <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
+                              {item.product_code}
+                            </div>
                           </div>
                         </td>
-                        {role === "owner" && <td>{item.branch_name || item.branch_code}</td>}
-                        <td>{item.quantity}</td>
-                        <td>
+                        {role === "owner" && (
+                          <td data-label="Branch">{item.branch_name || item.branch_code}</td>
+                        )}
+                        <td data-label="Qty">{item.quantity}</td>
+                        <td data-label="Status">
                           <span
                             className={`status-badge ${
                               isOut ? "badge-out-of-stock" : "badge-low-stock"
@@ -789,7 +793,7 @@ export default function Dashboard({
                             {isOut ? "Out of stock" : "Low stock"}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="">
                           {onReorder && (
                             <button
                               type="button"

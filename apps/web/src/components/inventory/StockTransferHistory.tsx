@@ -1,4 +1,5 @@
 import type { Branch, StockTransfer } from "./types";
+import { TableSkeleton } from "../ui/Skeleton";
 
 type StockTransferHistoryProps = {
   transfers: StockTransfer[];
@@ -59,17 +60,18 @@ export function StockTransferHistory({
       </div>
 
       {transferLoading && transfers.length === 0 ? (
-        <p>Loading transfers...</p>
+        <TableSkeleton rows={4} />
       ) : (
         <div
           style={{
             overflowX: "auto",
-            border: "1px solid #e2e8f0",
+            border: "1px solid var(--border-color, #e2e8f0)",
             borderRadius: "10px",
-            background: "#ffffff",
+            background: "var(--bg-surface, #ffffff)",
           }}
         >
           <table
+            className="mobile-stack-table"
             style={{
               width: "100%",
               borderCollapse: "collapse",
@@ -106,7 +108,7 @@ export function StockTransferHistory({
 
                 return (
                   <tr key={transfer.id} style={{ borderTop: "1px solid #e2e8f0" }}>
-                    <td style={{ padding: "12px" }}>
+                    <td data-label="Transfer No." style={{ padding: "12px" }}>
                       <strong>{transfer.transfer_number}</strong>
                       {transfer.notes && (
                         <p
@@ -123,15 +125,15 @@ export function StockTransferHistory({
                       )}
                     </td>
 
-                    <td style={{ padding: "12px" }}>
+                    <td data-label="From Branch" style={{ padding: "12px" }}>
                       {transfer.from_branch?.branch_name || "-"}
                     </td>
 
-                    <td style={{ padding: "12px" }}>
+                    <td data-label="To Branch" style={{ padding: "12px" }}>
                       {transfer.to_branch?.branch_name || "-"}
                     </td>
 
-                    <td style={{ padding: "12px" }}>
+                    <td data-label="Products" style={{ padding: "12px" }}>
                       {(transfer.items || []).map((item) => (
                         <div key={item.id} style={{ marginBottom: "5px" }}>
                           {item.product?.product_name || "Product"} × {item.quantity}
@@ -144,7 +146,7 @@ export function StockTransferHistory({
                       ))}
                     </td>
 
-                    <td style={{ padding: "12px" }}>
+                    <td data-label="Timeline" style={{ padding: "12px" }}>
                       <div className="transfer-timeline">
                         {(
                           transfer.timeline || [
@@ -201,7 +203,7 @@ export function StockTransferHistory({
                       </div>
                     </td>
 
-                    <td style={{ padding: "12px" }}>
+                    <td data-label="Status" style={{ padding: "12px" }}>
                       <span
                         style={{
                           display: "inline-block",
@@ -216,7 +218,7 @@ export function StockTransferHistory({
                       </span>
                     </td>
 
-                    <td style={{ padding: "12px" }}>
+                    <td data-label="" style={{ padding: "12px" }}>
                       {isPending ? (
                         <div style={{ display: "flex", gap: "7px", flexWrap: "wrap" }}>
                           {canReceive && (

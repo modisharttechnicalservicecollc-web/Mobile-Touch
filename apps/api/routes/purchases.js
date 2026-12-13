@@ -39,6 +39,12 @@ router.post(
         });
       }
 
+      const rpcItems = items.map((item) => ({
+        product_id: item.product_id,
+        quantity: item.quantity,
+        purchase_price: item.purchase_price,
+      }));
+
       const { data, error } = await supabaseAdmin.rpc(
         "create_purchase_transaction_with_supplier",
         {
@@ -49,7 +55,7 @@ router.post(
           p_supplier_name: isUnregisteredSupplier ? unregisteredSupplierName : null,
           p_purchase_date: purchase_date,
           p_notes: notes || null,
-          p_items: items,
+          p_items: rpcItems,
         }
       );
 

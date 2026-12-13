@@ -1,6 +1,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "./lib/api";
+import { getCached, setCached } from "./lib/clientCache";
+import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import { downloadStockTemplate, parseStockUpload, type StockUploadRow } from "./stockExcel";
 import { BulkStockSection } from "./components/inventory/BulkStockSection";
 import { StockAdjustmentModal } from "./components/inventory/StockAdjustmentModal";
@@ -59,11 +61,19 @@ function Inventory() {
   const loadInventory = useCallback(async (branchId: string) => {
     try {
       await Promise.resolve();
-      setLoading(true);
+      const cacheKey = `inventory:branch:${branchId}`;
+      const cached = getCached<InventoryResponse>(cacheKey);
+      if (cached) {
+        setData(cached);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       setError("");
 
       const query = new URLSearchParams({ branch_id: branchId });
       const result = await apiFetch<InventoryResponse>(`/api/inventory?${query.toString()}`);
+      setCached(cacheKey, result);
       setData(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load inventory");
@@ -123,12 +133,27 @@ function Inventory() {
     async function initializeInventory() {
       try {
         await Promise.resolve();
-        setLoading(true);
+        const cachedBranches = getCached<Branch[]>("inventory:branches");
+        if (cachedBranches && cachedBranches.length > 0) {
+          setBranches(cachedBranches);
+          const firstCachedId = cachedBranches[0].id;
+          setSelectedBranch(firstCachedId);
+          const cachedInv = getCached<InventoryResponse>(`inventory:branch:${firstCachedId}`);
+          if (cachedInv) {
+            setData(cachedInv);
+            setLoading(false);
+          } else {
+            setLoading(true);
+          }
+        } else {
+          setLoading(true);
+        }
         setError("");
 
         const result = await apiFetch<{ branches?: Branch[] }>("/api/inventory/availability");
         const availableBranches: Branch[] = result.branches || [];
         setBranches(availableBranches);
+        setCached("inventory:branches", availableBranches);
 
         if (availableBranches.length === 0) {
           setData(null);
@@ -718,7 +743,10 @@ function Inventory() {
       )}
 
       {loading && !data ? (
-        <p>Loading inventory...</p>
+        <div style={{ display: "grid", gap: "16px" }}>
+          <CardSkeleton />
+          <TableSkeleton rows={6} />
+        </div>
       ) : data ? (
         <>
           {/* Inventory Summary */}
@@ -1128,17 +1156,18 @@ function Inventory() {
             </div>
 
             {adjustmentHistoryLoading && adjustmentHistory.length === 0 ? (
-              <p>Loading stock adjustment history...</p>
+              <TableSkeleton rows={5} />
             ) : (
               <div
                 style={{
                   overflowX: "auto",
-                  border: "1px solid #e2e8f0",
+                  border: "1px solid var(--border-color, #e2e8f0)",
                   borderRadius: "10px",
-                  background: "#ffffff",
+                  background: "var(--bg-surface, #ffffff)",
                 }}
               >
                 <table
+                  className="mobile-stack-table"
                   style={{
                     width: "100%",
                     borderCollapse: "collapse",
@@ -1188,6 +1217,7 @@ function Inventory() {
                           style={{ borderTop: "1px solid #e2e8f0" }}
                         >
                           <td
+                            data-label="Date & Time"
                             style={{
                               padding: "12px",
                               whiteSpace: "nowrap",
@@ -1197,36 +1227,38 @@ function Inventory() {
                             {dateTime(item.created_at)}
                           </td>
 
-                          <td style={{ padding: "12px" }}>
+                          <td data-label="Branch" style={{ padding: "12px" }}>
                             {item.branch
                               ? `${item.branch.branch_name} (${item.branch.branch_code})`
                               : "-"}
                           </td>
 
-                          <td style={{ padding: "12px" }}>
-                            <strong>
-                              {item.product?.product_name ||
-                                "Product unavailable"}
-                            </strong>
-                            {(item.product?.brand || item.product?.model) && (
-                              <div
-                                style={{
-                                  color: "#64748b",
-                                  fontSize: "12px",
-                                }}
-                              >
-                                {[item.product.brand, item.product.model]
-                                  .filter(Boolean)
-                                  .join(" / ")}
-                              </div>
-                            )}
+                          <td data-label="Product" style={{ padding: "12px" }}>
+                            <div>
+                              <strong>
+                                {item.product?.product_name ||
+                                  "Product unavailable"}
+                              </strong>
+                              {(item.product?.brand || item.product?.model) && (
+                                <div
+                                  style={{
+                                    color: "#64748b",
+                                    fontSize: "12px",
+                                  }}
+                                >
+                                  {[item.product.brand, item.product.model]
+                                    .filter(Boolean)
+                                    .join(" / ")}
+                                </div>
+                              )}
+                            </div>
                           </td>
 
-                          <td style={{ padding: "12px" }}>
+                          <td data-label="Product Code" style={{ padding: "12px" }}>
                             {item.product?.product_code || "-"}
                           </td>
 
-                          <td style={{ padding: "12px" }}>
+                          <td data-label="Type" style={{ padding: "12px" }}>
                             <span
                               style={{
                                 display: "inline-block",
@@ -1242,19 +1274,20 @@ function Inventory() {
                             </span>
                           </td>
 
-                          <td style={{ padding: "12px", fontWeight: 600 }}>
+                          <td data-label="Changed" style={{ padding: "12px", fontWeight: 600 }}>
                             {details.quantity_changed ?? "-"}
                           </td>
 
-                          <td style={{ padding: "12px" }}>
+                          <td data-label="Old Stock" style={{ padding: "12px" }}>
                             {details.old_quantity ?? "-"}
                           </td>
 
-                          <td style={{ padding: "12px" }}>
+                          <td data-label="New Stock" style={{ padding: "12px" }}>
                             {details.new_quantity ?? "-"}
                           </td>
 
                           <td
+                            data-label="Reason"
                             style={{
                               padding: "12px",
                               minWidth: "180px",
@@ -1265,6 +1298,7 @@ function Inventory() {
                           </td>
 
                           <td
+                            data-label="Adjusted By"
                             style={{
                               padding: "12px",
                               fontSize: "12px",

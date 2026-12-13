@@ -6,6 +6,11 @@ const { authenticate } = require("../middleware/authMiddleware");
 const { validateUuidParam } = require("../middleware/validateUuid");
 const { sendSuccess, sendError, safeBusinessErrorMessage } = require("../utils/apiResponse");
 const { buildTransferTimeline } = require("../utils/transferTimeline");
+const {
+  classifyStockStatus,
+  effectiveLowStockLevel,
+  formatStockStatusLabel,
+} = require("../utils/stockStatus");
 
 router.param("transferId", validateUuidParam("transferId"));
 
@@ -244,19 +249,16 @@ router.get("/", async (req, res) => {
       const item = stockMap.get(product.id);
 
       const quantity = Number(item?.quantity ?? 0);
-      const lowStockLevel = Number(item?.low_stock_level ?? 1);
+      const lowStockLevel = effectiveLowStockLevel(item?.low_stock_level);
+      const statusKey = classifyStockStatus(quantity, lowStockLevel);
 
       return {
         ...product,
         selling_price: Number(product.selling_price),
         quantity,
         low_stock_level: lowStockLevel,
-        stock_status:
-          quantity === 0
-            ? "Out of stock"
-            : quantity <= lowStockLevel
-              ? "Low stock"
-              : "In stock",
+        stock_status: formatStockStatusLabel(statusKey),
+        stock_status_key: statusKey,
         updated_at: item?.updated_at ?? null,
       };
     });
@@ -270,12 +272,10 @@ router.get("/", async (req, res) => {
           0
         ),
         low_stock_products: inventory.filter(
-          (item) =>
-            item.quantity > 0 &&
-            item.quantity <= item.low_stock_level
+          (item) => item.stock_status_key === "low_stock"
         ).length,
         out_of_stock_products: inventory.filter(
-          (item) => item.quantity === 0
+          (item) => item.stock_status_key === "out_of_stock"
         ).length,
       } } });
   } catch (error) {
@@ -412,11 +412,22 @@ router.get("/adjustments", async (req, res) => {
 
     const adjustments = history.map((log) => {
       const profile = profileMap.get(log.user_id) || null;
+      const liveProduct = productMap.get(log.record_id) || null;
+      const fallbackProduct =
+        !liveProduct && (log.details?.product_name || log.details?.product_code)
+          ? {
+              id: log.record_id,
+              product_code: log.details.product_code || "",
+              product_name: log.details.product_name || "Deleted product",
+              brand: null,
+              model: null,
+            }
+          : null;
 
       return {
         ...log,
         branch: branchMap.get(log.branch_id) || null,
-        product: productMap.get(log.record_id) || null,
+        product: liveProduct || fallbackProduct,
         user: profile,
         user_name: profile?.full_name || "Unknown user",
         user_exists: Boolean(profile),
@@ -541,6 +552,40 @@ router.post("/adjust", async (req, res) => {
       console.error("Stock adjustment RPC error:", error);
 
       return sendError(res, { status: 400, message: safeBusinessErrorMessage(error, "Stock adjustment failed"), logLabel: "Operation error:", error });
+    }
+
+    // Save product name/code snapshot onto the latest stock_adjustment audit row
+    try {
+      const [{ data: prodSnap }, { data: latestLog }] = await Promise.all([
+        supabaseAdmin
+          .from("products")
+          .select("product_name, product_code")
+          .eq("id", product_id)
+          .maybeSingle(),
+        supabaseAdmin
+          .from("audit_logs")
+          .select("id, details")
+          .eq("action", "stock_adjustment")
+          .eq("branch_id", branchId)
+          .eq("record_id", product_id)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      if (prodSnap && latestLog) {
+        await supabaseAdmin
+          .from("audit_logs")
+          .update({
+            details: {
+              ...(latestLog.details || {}),
+              product_name: prodSnap.product_name,
+              product_code: prodSnap.product_code,
+            },
+          })
+          .eq("id", latestLog.id);
+      }
+    } catch {
+      // Non-fatal snapshot enrichment
     }
 
     return sendSuccess(res, { message: "Stock adjusted successfully", data: { adjustment: data } });

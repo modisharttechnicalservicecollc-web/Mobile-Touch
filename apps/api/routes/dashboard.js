@@ -5,6 +5,7 @@ const { getNativePool } = require("../nativeSessions");
 const { authenticate } = require("../middleware/authMiddleware");
 const { sendSuccess, sendError } = require("../utils/apiResponse");
 const { getBusinessDayBounds, getBusinessTimeZone } = require("../utils/businessTime");
+const { classifyStockStatus, effectiveLowStockLevel } = require("../utils/stockStatus");
 const {
   round2,
   calcPctChange,
@@ -234,16 +235,17 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
     for (const purchase of purchaseCostResult.data || []) {
       const pBranch = purchase.branch_id || "";
       for (const item of purchase.purchase_items || []) {
-        if (!item.product_id || item.purchase_price === null || item.purchase_price === undefined) {
+        const priceNum = Number(item.purchase_price);
+        if (!item.product_id || item.purchase_price === null || item.purchase_price === undefined || !Number.isFinite(priceNum) || priceNum <= 0) {
           continue;
         }
         const branchKey = `${pBranch}:${item.product_id}`;
         if (pBranch && !costByProductBranch.has(branchKey)) {
-          costByProductBranch.set(branchKey, Number(item.purchase_price));
+          costByProductBranch.set(branchKey, priceNum);
         }
         const fallbackKey = `*:${item.product_id}`;
         if (!costByProductBranch.has(fallbackKey)) {
-          costByProductBranch.set(fallbackKey, Number(item.purchase_price));
+          costByProductBranch.set(fallbackKey, priceNum);
         }
       }
     }
@@ -282,7 +284,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
       .filter((row) =>
         row.products?.is_active !== false &&
         row.branches?.is_active !== false &&
-        Number(row.quantity ?? 0) <= Number(row.low_stock_level ?? 5)
+        classifyStockStatus(row.quantity, row.low_stock_level) !== "in_stock"
       )
       .map((row) => ({
         branch_id: row.branch_id,
@@ -292,7 +294,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
         product_code: row.products?.product_code || "",
         product_name: row.products?.product_name || "Product",
         quantity: Number(row.quantity ?? 0),
-        low_stock_level: Number(row.low_stock_level ?? 5),
+        low_stock_level: effectiveLowStockLevel(row.low_stock_level),
       }));
 
     const outOfStockItems = allLowStock.filter((item) => item.quantity <= 0);

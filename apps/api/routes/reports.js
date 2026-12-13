@@ -156,16 +156,17 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
     for (const purchase of purchasesRes.data || []) {
       const pBranch = purchase.branch_id || "";
       for (const item of purchase.purchase_items || []) {
-        if (!item.product_id || item.purchase_price === null || item.purchase_price === undefined) {
+        const priceNum = Number(item.purchase_price);
+        if (!item.product_id || item.purchase_price === null || item.purchase_price === undefined || !Number.isFinite(priceNum) || priceNum <= 0) {
           continue;
         }
         const branchKey = `${pBranch}:${item.product_id}`;
         if (pBranch && !costByProductBranch.has(branchKey)) {
-          costByProductBranch.set(branchKey, Number(item.purchase_price));
+          costByProductBranch.set(branchKey, priceNum);
         }
         const fallbackKey = `*:${item.product_id}`;
         if (!costByProductBranch.has(fallbackKey)) {
-          costByProductBranch.set(fallbackKey, Number(item.purchase_price));
+          costByProductBranch.set(fallbackKey, priceNum);
         }
       }
     }

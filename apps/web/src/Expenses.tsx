@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { apiFetch } from "./lib/api";
+import { getCached, setCached, invalidateCache } from "./lib/clientCache";
+import { TableSkeleton } from "./components/ui/Skeleton";
 import {
   EXPENSE_PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
@@ -67,18 +69,32 @@ export default function Expenses({ role, branchId }: { role: "owner" | "admin"; 
   const loadExpenses = useCallback(async () => {
     try {
       await Promise.resolve();
-      setLoading(true);
-      setError("");
-
       const params = new URLSearchParams();
       if (selectedBranch) params.set("branch_id", selectedBranch);
       if (from) params.set("from", from);
       if (to) params.set("to", to);
+      const cacheKey = `expenses:${params.toString()}`;
+      const cached = getCached<{
+        expenses: Expense[];
+        branches: Branch[];
+        categories: Category[];
+      }>(cacheKey);
+      if (cached) {
+        setExpenses(cached.expenses || []);
+        setBranches(cached.branches || []);
+        setCategories(cached.categories || []);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+      setError("");
+
       const result = await apiFetch<{
         expenses: Expense[];
         branches: Branch[];
         categories: Category[];
       }>(`/api/expenses?${params.toString()}`);
+      setCached(cacheKey, result);
 
       setExpenses(result.expenses || []);
       setBranches(result.branches || []);
@@ -173,6 +189,8 @@ export default function Expenses({ role, branchId }: { role: "owner" | "admin"; 
       });
 
       setMessage("Expense saved successfully.");
+      invalidateCache("expenses");
+      invalidateCache("dashboard");
       setForm((current) => ({ ...current, expense_title: "", amount: "", notes: "", category_id: "", expense_date: today(), payment_method: "cash" }));
       await loadExpenses();
     } catch (err) {
@@ -257,9 +275,9 @@ export default function Expenses({ role, branchId }: { role: "owner" | "admin"; 
         </div>
         {error && <div className="module-alert module-error">{error}</div>}
         {message && <div className="module-alert module-success">{message}</div>}
-        {loading ? <p className="module-empty">Loading expenses…</p> : expenses.length === 0 ? <p className="module-empty">No expenses found for the selected filters.</p> : (
-          <div className="module-table-wrap"><table className="module-table"><thead><tr><th>Date</th><th>Expense</th><th>Category</th><th>Payment</th><th>Branch</th><th>Notes</th><th>Amount</th></tr></thead><tbody>
-            {expenses.map((expense) => <tr key={expense.id}><td>{new Date(`${expense.expense_date}T00:00:00`).toLocaleDateString("en-IN")}</td><td>{expense.expense_title}</td><td>{categories.find((category) => category.id === expense.category_id)?.category_name || "—"}</td><td>{formatPaymentMethod(expense.payment_method)}</td><td>{branches.find((branch) => branch.id === expense.branch_id)?.branch_name || "—"}</td><td>{expense.notes || "—"}</td><td><strong>{money(expense.amount)}</strong></td></tr>)}
+        {loading && expenses.length === 0 ? <TableSkeleton rows={5} /> : expenses.length === 0 ? <p className="module-empty">No expenses found for the selected filters.</p> : (
+          <div className="module-table-wrap"><table className="module-table mobile-stack-table"><thead><tr><th>Date</th><th>Expense</th><th>Category</th><th>Payment</th><th>Branch</th><th>Notes</th><th>Amount</th></tr></thead><tbody>
+            {expenses.map((expense) => <tr key={expense.id}><td data-label="Date">{new Date(`${expense.expense_date}T00:00:00`).toLocaleDateString("en-IN")}</td><td data-label="Expense">{expense.expense_title}</td><td data-label="Category">{categories.find((category) => category.id === expense.category_id)?.category_name || "—"}</td><td data-label="Payment">{formatPaymentMethod(expense.payment_method)}</td><td data-label="Branch">{branches.find((branch) => branch.id === expense.branch_id)?.branch_name || "—"}</td><td data-label="Notes">{expense.notes || "—"}</td><td data-label="Amount"><strong>{money(expense.amount)}</strong></td></tr>)}
           </tbody></table></div>
         )}
       </section>

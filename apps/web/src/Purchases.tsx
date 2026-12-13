@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "./lib/api";
+import { getCached, setCached, invalidateCache } from "./lib/clientCache";
+import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import {
   findProductByScanCode,
   playScanBeep,
@@ -41,6 +43,7 @@ type PurchaseItem = {
   product: Product;
   quantity: number;
   purchase_price: number;
+  is_free?: boolean;
 };
 
 function createPurchaseNumber() {
@@ -112,13 +115,34 @@ export default function Purchases({
     async function initialize() {
       try {
         await Promise.resolve();
-        setLoading(true);
+        const cachedProducts = getCached<ProductCatalogResponse>("products:default");
+        const cachedSuppliers = getCached<{ suppliers?: (Supplier & { is_active?: boolean })[] }>("suppliers:list");
+
+        if (cachedProducts && cachedSuppliers) {
+          const loadedCached = (cachedProducts.products || [])
+            .filter((product) => product.is_active !== false)
+            .map((product) => ({
+              ...product,
+              selling_price: Number(product.selling_price),
+              stock: Number(product.stock || 0),
+            }));
+          setProducts(loadedCached);
+          setBranches(cachedProducts.branches || []);
+          setRole(cachedProducts.role || "");
+          setSuppliers((cachedSuppliers.suppliers || []).filter((s) => s.is_active !== false));
+          if (cachedProducts.branch_id) setBranchId(cachedProducts.branch_id);
+          setLoading(false);
+        } else {
+          setLoading(true);
+        }
         setError("");
 
         const [productResult, supplierResult] = await Promise.all([
           apiFetch<ProductCatalogResponse>("/api/products"),
           apiFetch<{ suppliers?: (Supplier & { is_active?: boolean })[] }>("/api/suppliers"),
         ]);
+        setCached("products:default", productResult);
+        setCached("suppliers:list", supplierResult);
 
         const targetBranch =
           productResult.role === "owner" && prefillReorder?.branchId
@@ -154,7 +178,7 @@ export default function Purchases({
         if (prefillReorder?.productId) {
           const targetProduct = loadedProducts.find((p) => p.id === prefillReorder.productId);
           if (targetProduct) {
-            setItems([{ product: targetProduct, quantity: 1, purchase_price: 0 }]);
+            setItems([{ product: targetProduct, quantity: 1, purchase_price: 0, is_free: false }]);
           }
           onConsumePrefill?.();
         }
@@ -247,7 +271,21 @@ function handleBarcodeScan(value: string) {
     setItems((current) =>
       current.map((item) =>
         item.product.id === productId
-          ? { ...item, [field]: value === "" ? 0 : Number(value) }
+          ? {
+              ...item,
+              [field]: value === "" ? 0 : Number(value),
+              ...(field === "purchase_price" && Number(value) > 0 ? { is_free: false } : {}),
+            }
+          : item
+      )
+    );
+  }
+
+  function toggleFreeItem(productId: string, isFree: boolean) {
+    setItems((current) =>
+      current.map((item) =>
+        item.product.id === productId
+          ? { ...item, is_free: isFree, ...(isFree ? { purchase_price: 0 } : {}) }
           : item
       )
     );
@@ -289,7 +327,9 @@ function handleBarcodeScan(value: string) {
         throw new Error("Supplier name cannot exceed 150 characters.");
       }
 
+      let allFree = true;
       for (const item of items) {
+        if (!item.is_free) allFree = false;
         if (
           !Number.isInteger(item.quantity) ||
           item.quantity <= 0 ||
@@ -298,6 +338,15 @@ function handleBarcodeScan(value: string) {
         ) {
           throw new Error("Check product quantities and purchase prices.");
         }
+        if (item.purchase_price <= 0 && !item.is_free) {
+          throw new Error(
+            `Enter a purchase price above ₹0 for ${item.product.product_name}, or mark it as a Free item.`
+          );
+        }
+      }
+
+      if (totalAmount <= 0 && !allFree) {
+        throw new Error("Purchase total cannot be ₹0.00 unless every item is marked Free.");
       }
 
       const confirmed = await confirm({
@@ -323,9 +372,14 @@ function handleBarcodeScan(value: string) {
             product_id: item.product.id,
             quantity: item.quantity,
             purchase_price: item.purchase_price,
+            is_free: Boolean(item.is_free),
           })),
         }),
       });
+
+      invalidateCache("products");
+      invalidateCache("inventory");
+      invalidateCache("dashboard");
 
       const okMsg = `Purchase ${purchaseNumber} saved successfully. Branch stock has been updated.`;
       setSuccess(okMsg);
@@ -344,10 +398,6 @@ function handleBarcodeScan(value: string) {
     } finally {
       setSaving(false);
     }
-  }
-
-  if (loading) {
-    return <div className="purchase-page">Loading purchase data...</div>;
   }
 
   return (
@@ -471,28 +521,37 @@ function handleBarcodeScan(value: string) {
         />
 
         <div className="purchase-product-list">
-          {filteredProducts.map((product) => (
-            <div className="purchase-product" key={product.id}>
-              <div>
-                <strong>{product.product_name}</strong>
-                <small>
-                  {product.product_code} · {product.brand || "No brand"}
-                  {product.model ? ` · ${product.model}` : ""}
-                </small>
-                <small>Current stock: {product.stock}</small>
-              </div>
-              <button
-                type="button"
-                onClick={() => addProduct(product)}
-                disabled={saving}
-              >
-                + Add
-              </button>
+          {loading && products.length === 0 ? (
+            <div style={{ display: "grid", gap: "10px", padding: "8px 0" }}>
+              <CardSkeleton />
+              <TableSkeleton rows={3} />
             </div>
-          ))}
+          ) : (
+            <>
+              {filteredProducts.map((product) => (
+                <div className="purchase-product" key={product.id}>
+                  <div>
+                    <strong>{product.product_name}</strong>
+                    <small>
+                      {product.product_code} · {product.brand || "No brand"}
+                      {product.model ? ` · ${product.model}` : ""}
+                    </small>
+                    <small>Current stock: {product.stock}</small>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => addProduct(product)}
+                    disabled={saving}
+                  >
+                    + Add
+                  </button>
+                </div>
+              ))}
 
-          {filteredProducts.length === 0 && (
-            <p>No matching products found.</p>
+              {filteredProducts.length === 0 && (
+                <p>No matching products found.</p>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -504,12 +563,13 @@ function handleBarcodeScan(value: string) {
           <p>No products added yet.</p>
         ) : (
           <div className="purchase-table-wrap">
-            <table className="purchase-table">
+            <table className="purchase-table mobile-stack-table">
               <thead>
                 <tr>
                   <th>Product</th>
                   <th>Quantity</th>
                   <th>Purchase Price (₹)</th>
+                  <th>Free item</th>
                   <th>Total (₹)</th>
                   <th></th>
                 </tr>
@@ -517,11 +577,13 @@ function handleBarcodeScan(value: string) {
               <tbody>
                 {items.map((item) => (
                   <tr key={item.product.id}>
-                    <td>
-                      {item.product.product_name}
-                      <small>{item.product.product_code}</small>
+                    <td data-label="Product">
+                      <div>
+                        <strong>{item.product.product_name}</strong>
+                        <small style={{ display: "block" }}>{item.product.product_code}</small>
+                      </div>
                     </td>
-                    <td>
+                    <td data-label="Quantity">
                       <input
                         type="number"
                         min="1"
@@ -537,13 +599,13 @@ function handleBarcodeScan(value: string) {
                         }
                       />
                     </td>
-                    <td>
+                    <td data-label="Purchase Price (₹)">
                       <input
                         type="number"
-                        min="0"
+                        min={item.is_free ? "0" : "0.01"}
                         step="0.01"
                         value={item.purchase_price}
-                        disabled={saving}
+                        disabled={saving || Boolean(item.is_free)}
                         onChange={(e) =>
                           updateItem(
                             item.product.id,
@@ -553,10 +615,21 @@ function handleBarcodeScan(value: string) {
                         }
                       />
                     </td>
-                    <td>
-                      {money(item.quantity * item.purchase_price)}
+                    <td data-label="Free item">
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(item.is_free)}
+                          disabled={saving}
+                          onChange={(e) => toggleFreeItem(item.product.id, e.target.checked)}
+                        />
+                        Free
+                      </label>
                     </td>
-                    <td>
+                    <td data-label="Line Total">
+                      <strong>{money(item.quantity * item.purchase_price)}</strong>
+                    </td>
+                    <td data-label="">
                       <button
                         type="button"
                         className="purchase-remove"

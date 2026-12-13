@@ -6,6 +6,7 @@ const { sendSuccess, sendError } = require("../utils/apiResponse");
 const { getBusinessDayBounds, formatDateInTimeZone, getBusinessTimeZone } = require("../utils/businessTime");
 const { shiftDate } = require("../utils/dashboardMetrics");
 const { computeAlertsSummary } = require("../utils/alertsSummary");
+const { classifyStockStatus } = require("../utils/stockStatus");
 
 async function fetchEarlierUnclosedDaysCount(branchId, todayDate, timeZone) {
   const lookbackStartDate = shiftDate(todayDate, -30);
@@ -112,11 +113,10 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"] }), async (req
     let lowStockCount = 0;
     for (const row of stockRes.data || []) {
       if (row.products?.is_active === false || row.branches?.is_active === false) continue;
-      const qty = Number(row.quantity ?? 0);
-      const level = Number(row.low_stock_level ?? 5);
-      if (qty <= 0) {
+      const status = classifyStockStatus(row.quantity, row.low_stock_level);
+      if (status === "out_of_stock") {
         outOfStockCount += 1;
-      } else if (qty <= level) {
+      } else if (status === "low_stock") {
         lowStockCount += 1;
       }
     }

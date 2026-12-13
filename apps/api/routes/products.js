@@ -21,6 +21,7 @@ const {
   signProductPhotoPath,
   signProductPhotoMap,
 } = require("../utils/productPhotos");
+const { effectiveLowStockLevel } = require("../utils/stockStatus");
 
 const photoUpload = multer({
   storage: multer.memoryStorage(),
@@ -259,7 +260,7 @@ router.get("/", authenticate({ roles: ["owner", "admin"], allowNative: true }), 
         photo_url: product.photo_path ? photoUrls.get(product.photo_path) || null : null,
         selling_price: Number(product.selling_price),
         stock: Number(branchStock?.quantity || 0),
-        low_stock_level: Number(branchStock?.low_stock_level ?? 5),
+        low_stock_level: effectiveLowStockLevel(branchStock?.low_stock_level),
       };
     });
 

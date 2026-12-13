@@ -52,17 +52,42 @@ const purchaseItemSchema = z.object({
   product_id: uuidSchema,
   quantity: z.coerce.number().int("Quantity must be a whole number.").positive("Purchase quantity must be greater than zero."),
   purchase_price: z.coerce.number().min(0, "Purchase price cannot be negative."),
+  is_free: z.boolean().optional().default(false),
 });
 
-const createPurchaseSchema = z.object({
-  branch_id: uuidSchema,
-  purchase_number: z.string().trim().min(1, "Purchase number is required.").max(100),
-  supplier_id: z.union([uuidSchema, z.literal("other"), z.literal(""), z.null()]).optional(),
-  supplier_name: optionalTrimmedString(150, "Supplier name").optional(),
-  purchase_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid purchase date (YYYY-MM-DD)."),
-  notes: optionalTrimmedString(1000, "Notes").optional(),
-  items: z.array(purchaseItemSchema).min(1, "At least one purchase item is required."),
-});
+const createPurchaseSchema = z
+  .object({
+    branch_id: uuidSchema,
+    purchase_number: z.string().trim().min(1, "Purchase number is required.").max(100),
+    supplier_id: z.union([uuidSchema, z.literal("other"), z.literal(""), z.null()]).optional(),
+    supplier_name: optionalTrimmedString(150, "Supplier name").optional(),
+    purchase_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid purchase date (YYYY-MM-DD)."),
+    notes: optionalTrimmedString(1000, "Notes").optional(),
+    items: z.array(purchaseItemSchema).min(1, "At least one purchase item is required."),
+  })
+  .superRefine((val, ctx) => {
+    let total = 0;
+    let allFree = true;
+    val.items.forEach((item, idx) => {
+      if (!item.is_free) allFree = false;
+      const lineTotal = Number(item.quantity || 0) * Number(item.purchase_price || 0);
+      total += lineTotal;
+      if (Number(item.purchase_price) <= 0 && !item.is_free) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["items", idx, "purchase_price"],
+          message: "Purchase price must be greater than ₹0 unless marked as a Free item.",
+        });
+      }
+    });
+    if (total <= 0 && !allFree) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["items"],
+        message: "Purchase total cannot be ₹0.00 unless every item is marked Free.",
+      });
+    }
+  });
 
 // Products & Categories
 const createProductSchema = z.object({

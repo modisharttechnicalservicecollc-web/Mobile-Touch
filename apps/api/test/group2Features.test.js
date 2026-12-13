@@ -8,7 +8,12 @@ const {
   normalizeIdentifier,
   createPasswordResetLimiter,
 } = require("../routes/passwordReset");
-const { createProductSchema, updateProductSchema } = require("../validation/schemas");
+const { createProductSchema, updateProductSchema, createPurchaseSchema } = require("../validation/schemas");
+const {
+  effectiveLowStockLevel,
+  classifyStockStatus,
+  formatStockStatusLabel,
+} = require("../utils/stockStatus");
 
 test("computeBusinessReport computes sales, bills, gross profit, and expenses by category", () => {
   const costs = new Map([["b1:p1", 600]]);
@@ -135,4 +140,43 @@ test("passwordReset normalizes identifiers and rate-limits 3/identifier/hr and 1
   const eleventhIp = run("2.2.2.2", "9111111111");
   assert.equal(eleventhIp.nextCalled, false);
   assert.equal(eleventhIp.status, 429);
+});
+
+test("createPurchaseSchema requires purchase_price > 0 unless is_free is checked", () => {
+  const base = {
+    branch_id: "11111111-1111-4111-8111-111111111111",
+    purchase_number: "PUR-100",
+    purchase_date: "2026-12-13",
+  };
+
+  const zeroUnmarked = createPurchaseSchema.safeParse({
+    ...base,
+    items: [{ product_id: "22222222-2222-4222-8222-222222222222", quantity: 2, purchase_price: 0 }],
+  });
+  assert.equal(zeroUnmarked.success, false);
+
+  const zeroMarkedFree = createPurchaseSchema.safeParse({
+    ...base,
+    items: [{ product_id: "22222222-2222-4222-8222-222222222222", quantity: 2, purchase_price: 0, is_free: true }],
+  });
+  assert.equal(zeroMarkedFree.success, true);
+
+  const normalPrice = createPurchaseSchema.safeParse({
+    ...base,
+    items: [{ product_id: "22222222-2222-4222-8222-222222222222", quantity: 2, purchase_price: 850 }],
+  });
+  assert.equal(normalPrice.success, true);
+});
+
+test("shared stockStatus helper classifies out_of_stock, low_stock, and in_stock consistently", () => {
+  assert.equal(effectiveLowStockLevel(null), 5);
+  assert.equal(effectiveLowStockLevel(0), 5);
+  assert.equal(effectiveLowStockLevel(3), 3);
+
+  assert.equal(classifyStockStatus(0, 5), "out_of_stock");
+  assert.equal(classifyStockStatus(2, 5), "low_stock");
+  assert.equal(classifyStockStatus(3, null), "low_stock");
+  assert.equal(classifyStockStatus(5, 5), "low_stock");
+  assert.equal(classifyStockStatus(6, 5), "in_stock");
+  assert.equal(formatStockStatusLabel("low_stock"), "Low stock");
 });

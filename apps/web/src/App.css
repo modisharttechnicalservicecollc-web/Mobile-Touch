@@ -1460,18 +1460,18 @@ td strong {
   }
 
   .app {
-    padding-bottom: 86px;
+    padding-bottom: calc(94px + env(safe-area-inset-bottom, 0px));
   }
 
   .app:has(.billing-mobile-sticky-bar) {
-    padding-bottom: 154px;
+    padding-bottom: calc(164px + env(safe-area-inset-bottom, 0px));
   }
 
   .mobile-bottom-nav {
     position: fixed;
     left: 50%;
     transform: translateX(-50%);
-    bottom: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
     z-index: 160;
     display: flex;
     align-items: center;
@@ -1490,7 +1490,61 @@ td strong {
   }
 
   .app:has(.billing-mobile-sticky-bar) .mobile-bottom-nav {
-    bottom: 82px;
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .mobile-stack-table {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  .mobile-stack-table thead {
+    display: none;
+  }
+
+  .mobile-stack-table tbody {
+    display: grid;
+    gap: 12px;
+  }
+
+  .mobile-stack-table tr {
+    display: grid;
+    gap: 8px;
+    padding: 14px;
+    border: 1px solid var(--border-color, #e2e8f0) !important;
+    border-radius: 10px;
+    background: var(--bg-surface, #ffffff);
+  }
+
+  .mobile-stack-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 0 !important;
+    border: none !important;
+    text-align: right;
+    white-space: normal !important;
+    min-width: 0;
+  }
+
+  .mobile-stack-table td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--text-secondary, #64748b);
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .mobile-stack-table td[data-label=""]::before {
+    display: none;
+  }
+
+  .mobile-stack-table td input[type="number"],
+  .mobile-stack-table td input[type="text"] {
+    max-width: 150px;
+    text-align: right;
   }
 
   .mobile-bottom-nav-item {
@@ -1598,7 +1652,10 @@ td strong {
 [data-theme="dark"] .products-page,
 [data-theme="dark"] .accounting-page,
 [data-theme="dark"] .purchases-page,
-[data-theme="dark"] .suppliers-page {
+[data-theme="dark"] .purchase-page,
+[data-theme="dark"] .suppliers-page,
+[data-theme="dark"] .supplier-page,
+[data-theme="dark"] .inventory-page {
   color: var(--text-primary);
 }
 
@@ -1609,7 +1666,10 @@ td strong {
 [data-theme="dark"] .accounting-card,
 [data-theme="dark"] .accounting-stat,
 [data-theme="dark"] .purchases-card,
+[data-theme="dark"] .purchase-card,
 [data-theme="dark"] .suppliers-card,
+[data-theme="dark"] .supplier-card,
+[data-theme="dark"] .mobile-stack-table tr,
 [data-theme="dark"] .loading-box,
 [data-theme="dark"] .settings-reset-dialog,
 [data-theme="dark"] .billing-header,
@@ -1682,7 +1742,9 @@ td strong {
 
 [data-theme="dark"] .module-card table td,
 [data-theme="dark"] .products-page table td,
-[data-theme="dark"] .billing-page table td {
+[data-theme="dark"] .billing-page table td,
+[data-theme="dark"] .mobile-stack-table td,
+[data-theme="dark"] .mobile-stack-table td strong {
   color: var(--text-primary);
   border-color: var(--border-color);
 }

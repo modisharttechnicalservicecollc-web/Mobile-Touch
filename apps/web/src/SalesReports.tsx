@@ -759,8 +759,8 @@ export default function SalesReports({
       {/* Bill history table */}
       <div
         style={{
-          background: "#ffffff",
-          border: "1px solid #e2e8f0",
+          background: "var(--bg-surface, #ffffff)",
+          border: "1px solid var(--border-color, #e2e8f0)",
           borderRadius: "12px",
           overflow: "hidden",
         }}
@@ -768,7 +768,7 @@ export default function SalesReports({
         <div
           style={{
             padding: "16px 18px",
-            borderBottom: "1px solid #e2e8f0",
+            borderBottom: "1px solid var(--border-color, #e2e8f0)",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -779,7 +779,7 @@ export default function SalesReports({
           <h3
             style={{
               margin: 0,
-              color: "#172033",
+              color: "var(--text-primary, #172033)",
               fontSize: "16px",
               fontWeight: 700,
             }}
@@ -821,6 +821,7 @@ export default function SalesReports({
         ) : (
           <div style={{ overflowX: "auto", width: "100%" }}>
             <table
+              className="mobile-stack-table"
               style={{
                 width: "100%",
                 borderCollapse: "collapse",
@@ -868,82 +869,86 @@ export default function SalesReports({
 
                   return (
                     <tr key={sale.id} style={{ borderTop: "1px solid #e2e8f0" }}>
-                      <td style={{ padding: "14px 10px", color: "#172033", fontWeight: 600 }}>
+                      <td data-label="Invoice" style={{ padding: "14px 10px", color: "#172033", fontWeight: 600, whiteSpace: "nowrap" }}>
                         {sale.invoice_number}
                       </td>
 
-                      <td style={{ padding: "14px 10px", color: "#526277", whiteSpace: "nowrap" }}>
+                      <td data-label="Branch" style={{ padding: "14px 10px", color: "#526277", whiteSpace: "nowrap" }}>
                         {sale.branches?.branch_code || "—"}
                       </td>
 
-                      <td style={{ padding: "14px 10px", color: "#526277", whiteSpace: "nowrap" }}>
+                      <td data-label="Date" style={{ padding: "14px 10px", color: "#526277", whiteSpace: "nowrap" }}>
                         {new Date(sale.invoice_date).toLocaleString("en-IN")}
                       </td>
 
-                      <td style={{ padding: "14px 10px", color: "#334155" }}>
+                      <td data-label="Customer" style={{ padding: "14px 10px", color: "#334155" }}>
                         {sale.customer_name || "Walk-in"}
                       </td>
 
-                      <td style={{ padding: "14px 10px", color: "#526277" }}>
+                      <td data-label="Mobile" style={{ padding: "14px 10px", color: "#526277" }}>
                         {sale.customer_mobile || "-"}
                       </td>
 
-                      <td style={{ padding: "14px 10px", color: "#334155" }}>
+                      <td data-label="Subtotal" style={{ padding: "14px 10px", color: "#334155" }}>
                         {money(sale.subtotal)}
                       </td>
 
-                      <td style={{ padding: "14px 10px", color: "#334155" }}>
-                        {money(sale.discount_amount)}
-                        {Number(sale.discount_amount) > 0 && (
-                          <div style={{ color: "#526277", fontSize: "11px", marginTop: "4px" }}>
-                            {sale.discount_type || ""}: {sale.discount_value}
-                          </div>
-                        )}
+                      <td data-label="Discount" style={{ padding: "14px 10px", color: "#334155" }}>
+                        <div>
+                          {money(sale.discount_amount)}
+                          {Number(sale.discount_amount) > 0 && (
+                            <div style={{ color: "#526277", fontSize: "11px", marginTop: "4px" }}>
+                              {sale.discount_type || ""}: {sale.discount_value}
+                            </div>
+                          )}
+                        </div>
                       </td>
 
-                      <td style={{ padding: "14px 10px", color: "#334155" }}>
+                      <td data-label="GST" style={{ padding: "14px 10px", color: "#334155" }}>
                         {sale.gst_enabled ? money(sale.gst_amount) : "-"}
                       </td>
 
-                      <td style={{ padding: "14px 10px", color: "#172033", fontWeight: 700 }}>
+                      <td data-label="Grand Total" style={{ padding: "14px 10px", color: "#172033", fontWeight: 700 }}>
                         {money(sale.grand_total)}
                       </td>
 
-                      <td style={{ padding: "14px 10px", color: "#334155" }}>
+                      <td data-label="Payment" style={{ padding: "14px 10px", color: "#334155" }}>
                         {formatPaymentMethod(sale.payment_method)}
                       </td>
 
-                      <td style={{ padding: "14px 10px", minWidth: "130px" }}>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            padding: "5px 10px",
-                            borderRadius: "20px",
-                            fontSize: "12px",
-                            fontWeight: 700,
-                            background: isCancelled ? "#fee2e2" : "#dcfce7",
-                            color: isCancelled ? "#991b1b" : "#166534",
-                          }}
-                        >
-                          {sale.status}
-                        </span>
-
-                        {sale.cancellation_reason && (
-                          <div
+                      <td data-label="Status" style={{ padding: "14px 10px", minWidth: "130px" }}>
+                        <div>
+                          <span
                             style={{
-                              color: "#526277",
-                              maxWidth: "160px",
-                              fontSize: "11px",
-                              marginTop: "7px",
-                              lineHeight: 1.4,
+                              display: "inline-block",
+                              padding: "5px 10px",
+                              borderRadius: "20px",
+                              fontSize: "12px",
+                              fontWeight: 700,
+                              background: isCancelled ? "#fee2e2" : "#dcfce7",
+                              color: isCancelled ? "#991b1b" : "#166534",
                             }}
                           >
-                            Reason: {sale.cancellation_reason}
-                          </div>
-                        )}
+                            {sale.status}
+                          </span>
+
+                          {sale.cancellation_reason && (
+                            <div
+                              style={{
+                                color: "#526277",
+                                maxWidth: "160px",
+                                fontSize: "11px",
+                                marginTop: "7px",
+                                lineHeight: 1.4,
+                              }}
+                            >
+                              Reason: {sale.cancellation_reason}
+                            </div>
+                          )}
+                        </div>
                       </td>
 
-                      <td style={{ padding: "14px 10px" }}>
+                      <td data-label="" style={{ padding: "14px 10px" }}>
                         <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
                           <button
                             type="button"

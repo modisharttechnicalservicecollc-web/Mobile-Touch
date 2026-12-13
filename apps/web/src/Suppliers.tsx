@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "./lib/api";
+import { invalidateCache } from "./lib/clientCache";
 import { TableSkeleton } from "./components/ui/Skeleton";
 import "./Suppliers.css";
 
@@ -316,7 +317,7 @@ export default function Suppliers() {
           </p>
         ) : (
           <div className="supplier-table-wrap">
-            <table className="supplier-table">
+            <table className="supplier-table mobile-stack-table">
               <thead>
                 <tr>
                   <th>Supplier</th>
@@ -331,21 +332,25 @@ export default function Suppliers() {
               <tbody>
                 {filteredSuppliers.map((supplier) => (
                   <tr key={supplier.id}>
-                    <td>
-                      <strong>{supplier.supplier_name}</strong>
-                      {supplier.address && (
-                        <small>{supplier.address}</small>
-                      )}
+                    <td data-label="Supplier">
+                      <div>
+                        <strong>{supplier.supplier_name}</strong>
+                        {supplier.address && (
+                          <small>{supplier.address}</small>
+                        )}
+                      </div>
                     </td>
-                    <td>{supplier.contact_person || "—"}</td>
-                    <td>
-                      {supplier.phone || "—"}
-                      {supplier.alternate_phone && (
-                        <small>{supplier.alternate_phone}</small>
-                      )}
+                    <td data-label="Contact">{supplier.contact_person || "—"}</td>
+                    <td data-label="Mobile">
+                      <div>
+                        {supplier.phone || "—"}
+                        {supplier.alternate_phone && (
+                          <small>{supplier.alternate_phone}</small>
+                        )}
+                      </div>
                     </td>
-                    <td>{supplier.gst_number || "—"}</td>
-                    <td>
+                    <td data-label="GST">{supplier.gst_number || "—"}</td>
+                    <td data-label="Status">
                       <span
                         className={
                           supplier.is_active
@@ -356,7 +361,7 @@ export default function Suppliers() {
                         {supplier.is_active ? "Active" : "Inactive"}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="">
                       <div className="supplier-actions">
                         <button
                           className="supplier-edit-btn"
@@ -367,7 +372,10 @@ export default function Suppliers() {
 
                         <button
                           className="supplier-toggle-btn"
-                          onClick={() => toggleSupplier(supplier)}
+                          onClick={() => {
+                            invalidateCache("suppliers");
+                            void toggleSupplier(supplier);
+                          }}
                         >
                           {supplier.is_active ? "Deactivate" : "Reactivate"}
                         </button>
