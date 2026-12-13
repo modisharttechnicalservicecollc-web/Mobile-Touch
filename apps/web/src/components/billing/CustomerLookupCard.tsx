@@ -3,11 +3,12 @@ type CustomerLookupCardProps = {
   customerName: string;
   alternate: string;
   address: string;
-  customerStatus: "empty" | "existing" | "new";
+  customerStatus: "empty" | "existing" | "new" | "walkin";
   customerLookupLoading: boolean;
   customerSaving: boolean;
   savingBill: boolean;
   onMobileChange: (value: string) => void;
+  onWalkInCustomer: () => void;
   onNameChange: (value: string) => void;
   onAlternateChange: (value: string) => void;
   onAddressChange: (value: string) => void;
@@ -24,6 +25,7 @@ export function CustomerLookupCard({
   customerSaving,
   savingBill,
   onMobileChange,
+  onWalkInCustomer,
   onNameChange,
   onAlternateChange,
   onAddressChange,
@@ -33,17 +35,39 @@ export function CustomerLookupCard({
     <div className="customer-field">
       <h3>Customer Details</h3>
 
-      <label>Mobile Number *</label>
-      <input
-        type="tel"
-        value={customerMobile}
-        maxLength={10}
-        disabled={customerSaving || savingBill}
-        onChange={(e) => onMobileChange(e.target.value)}
-        placeholder="Enter 10-digit mobile number"
-      />
+      <label htmlFor="billing-customer-mobile">Mobile Number</label>
+      <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+        <input
+          id="billing-customer-mobile"
+          type="tel"
+          value={customerMobile}
+          maxLength={10}
+          disabled={customerSaving || savingBill}
+          onChange={(e) => onMobileChange(e.target.value)}
+          placeholder="10-digit mobile number"
+          style={{ flex: "1 1 180px" }}
+        />
+        <button
+          type="button"
+          className="module-secondary"
+          disabled={customerSaving || savingBill}
+          onClick={onWalkInCustomer}
+          style={{ minHeight: "42px", whiteSpace: "nowrap" }}
+        >
+          Walk-in customer
+        </button>
+      </div>
 
       {customerLookupLoading && <p>Searching customer...</p>}
+
+      {customerStatus === "walkin" && (
+        <div className="selected-details" style={{ marginTop: "8px", padding: "8px 10px" }}>
+          <strong>Walk-in customer</strong>{" "}
+          <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
+            (No mobile required · no customer profile created)
+          </span>
+        </div>
+      )}
 
       {customerStatus === "existing" && (
         <div className="selected-details">

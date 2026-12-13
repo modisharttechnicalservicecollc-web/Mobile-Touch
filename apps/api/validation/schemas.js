@@ -244,6 +244,7 @@ const updateBranchSettingsSchema = z.object({
   invoice_settings: z.record(z.string(), z.any()).optional(),
   monthly_sales_target: z.union([z.coerce.number().min(0).max(999999999), z.literal(""), z.null()]).optional(),
   instagram_url: z.string().trim().max(200).nullable().optional(),
+  invoice_shop_name: z.string().trim().max(120, "Shop name on invoice cannot exceed 120 characters.").nullable().optional(),
   gst_registration_type: z.enum(["regular", "composition", "unregistered"]).optional(),
 });
 

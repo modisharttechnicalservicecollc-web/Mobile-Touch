@@ -113,10 +113,10 @@ router.get("/:saleId/invoice", authenticate({ roles: ["owner", "admin", "staff"]
       (async () => {
         let br = await supabaseAdmin
           .from("branches")
-          .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings, instagram_url, gst_registration_type")
+          .select("branch_code, branch_name, invoice_shop_name, address, phone, gst_number, logo_url, social_media, invoice_settings, instagram_url, gst_registration_type")
           .eq("id", sale.branch_id)
           .maybeSingle();
-        if (br.error && (br.error.code === "42703" || /instagram_url|gst_registration_type/i.test(br.error.message || ""))) {
+        if (br.error && (br.error.code === "42703" || /instagram_url|gst_registration_type|invoice_shop_name/i.test(br.error.message || ""))) {
           br = await supabaseAdmin
             .from("branches")
             .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings")

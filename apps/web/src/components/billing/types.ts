@@ -61,6 +61,7 @@ export type InvoicePrintSettings = {
 export type InvoiceBranch = {
   branch_code: string;
   branch_name: string;
+  invoice_shop_name?: string | null;
   address: string | null;
   phone: string | null;
   gst_number: string | null;

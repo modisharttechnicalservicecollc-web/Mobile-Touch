@@ -26,6 +26,15 @@ function buildInstagramQrSvg(url: string): string {
   }
 }
 
+function formatInr(value: number): string {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(value) || 0);
+}
+
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => {
     const entities: Record<string, string> = {
@@ -118,12 +127,12 @@ export function printInvoice({
     effectiveGstEnabled && cart.some((item) => item.price_includes_gst === true);
   const thermalGstSummaryHtml =
     effectiveGstEnabled && rateSummary.length > 0
-      ? `<div class="rule"></div><div style="font-size:7.5pt"><strong>GST Summary</strong><table style="margin-top:2px;font-size:7pt"><thead><tr><th>Rate</th><th>Taxable</th><th>CGST</th><th>SGST</th></tr></thead><tbody>${rateSummary
+      ? `<div class="rule"></div><div style="font-size:7.5pt"><strong>GST Summary</strong>${rateSummary
           .map(
             (r) =>
-              `<tr><td>${r.rate}%</td><td>${r.taxableAmount.toFixed(2)}</td><td>${r.cgstAmount.toFixed(2)} (${r.cgstRate}%)</td><td>${r.sgstAmount.toFixed(2)} (${r.sgstRate}%)</td></tr>`
+              `<div style="padding:2px 0;border-bottom:1px dotted #ccc"><div style="display:flex;justify-content:space-between;gap:6px"><strong>${r.rate}% GST</strong><span style="white-space:nowrap">Taxable: ${formatInr(r.taxableAmount)}</span></div><div style="display:flex;justify-content:space-between;gap:6px;font-size:7pt"><span>CGST ${r.cgstRate}%: ${formatInr(r.cgstAmount)}</span><span>SGST ${r.sgstRate}%: ${formatInr(r.sgstAmount)}</span></div></div>`
           )
-          .join("")}</tbody></table>${
+          .join("")}${
           hasInclusiveItems ? `<p style="margin:3px 0 0;font-size:7pt">Prices inclusive of GST</p>` : ""
         }</div>`
       : compositionNote
@@ -131,10 +140,10 @@ export function printInvoice({
         : "";
   const pageGstSummaryHtml =
     effectiveGstEnabled && rateSummary.length > 0
-      ? `<div style="margin-top:10px"><strong style="font-size:8pt">GST Summary</strong><table><thead><tr><th>GST %</th><th>Taxable Value</th><th>CGST %</th><th>CGST (₹)</th><th>SGST %</th><th>SGST (₹)</th><th>Total GST</th></tr></thead><tbody>${rateSummary
+      ? `<div style="margin-top:8px"><strong style="font-size:8pt">GST Summary</strong><table class="gst-table"><thead><tr><th>GST %</th><th>Taxable</th><th>CGST %</th><th>CGST ₹</th><th>SGST %</th><th>SGST ₹</th><th>Total GST</th></tr></thead><tbody>${rateSummary
           .map(
             (r) =>
-              `<tr><td>${r.rate}%</td><td>₹${r.taxableAmount.toFixed(2)}</td><td>${r.cgstRate}%</td><td>₹${r.cgstAmount.toFixed(2)}</td><td>${r.sgstRate}%</td><td>₹${r.sgstAmount.toFixed(2)}</td><td>₹${r.totalGst.toFixed(2)}</td></tr>`
+              `<tr><td>${r.rate}%</td><td>${formatInr(r.taxableAmount)}</td><td>${r.cgstRate}%</td><td>${formatInr(r.cgstAmount)}</td><td>${r.sgstRate}%</td><td>${formatInr(r.sgstAmount)}</td><td>${formatInr(r.totalGst)}</td></tr>`
           )
           .join("")}</tbody></table>${
           hasInclusiveItems ? `<p style="margin:4px 0 0;font-size:7.5pt;color:#526277">Prices inclusive of GST</p>` : ""
@@ -163,8 +172,18 @@ export function printInvoice({
     footer: invoiceBranch?.invoice_settings?.footer || "Thank you for shopping with us!",
   };
 
-  const safeBranchName = escapeHtml(invoiceBranch?.branch_name || "MOBILE TOUCH");
-  const branchAddress = invoiceBranch?.address ? `<div>${escapeHtml(invoiceBranch.address)}</div>` : "";
+  const displayShopName =
+    invoiceBranch?.invoice_shop_name?.trim() ||
+    invoiceBranch?.branch_name ||
+    "MOBILE TOUCH";
+  const safeBranchName = escapeHtml(displayShopName);
+  const branchSublineParts = [
+    invoiceBranch?.invoice_shop_name?.trim() ? invoiceBranch.branch_name : "",
+    invoiceBranch?.address || "",
+  ].filter(Boolean);
+  const branchAddress = branchSublineParts.length
+    ? `<div>${escapeHtml(branchSublineParts.join(" · "))}</div>`
+    : "";
   const branchPhone = invoiceBranch?.phone ? `<div>Phone: ${escapeHtml(invoiceBranch.phone)}</div>` : "";
   const branchGst =
     settings.show_gst_number && invoiceBranch?.gst_number
@@ -304,9 +323,11 @@ export function printInvoice({
         h1{font-size:15pt;line-height:1.1;margin:0 0 3px;overflow-wrap:anywhere}.subtitle{font-size:8pt;color:#526277;margin:0}
         .invoice-meta{text-align:right;min-width:35mm;font-size:8pt}.invoice-meta h2{font-size:12pt;margin:0 0 5px}
         .shop-details{margin:6px 0 10px;font-size:8pt;color:#344054;overflow-wrap:anywhere}.social-details{margin-top:3px}.details{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px;background:#f6f8fb;border:1px solid #dce3ec;border-radius:4px;margin-bottom:10px;font-size:8pt;overflow-wrap:anywhere}.details strong{line-height:1.6}.billed-by{text-align:right}
-        table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:8px;font-size:7.5pt}th,td{border:1px solid #cbd5e1;padding:4px 3px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f0f3f8;font-size:7pt}
-        th:nth-child(1){width:${showWarranty ? "38%" : "48%"}}th:nth-child(2){width:8%;text-align:center}th:nth-child(3){width:15%;text-align:right}th:nth-child(4){width:16%;text-align:right}${showWarranty ? "th:nth-child(5){width:23%}" : ""}
-        td:nth-child(2){text-align:center}td:nth-child(3),td:nth-child(4){text-align:right;white-space:nowrap}td strong,td small{display:block}td small{color:#64748b;font-size:7pt;margin-top:2px}tr{break-inside:avoid}
+        table{width:100%;border-collapse:collapse;margin-top:8px;font-size:7.5pt}th,td{border:1px solid #cbd5e1;padding:4px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f0f3f8;font-size:7pt;white-space:nowrap}
+        .items-table{table-layout:fixed}
+        .items-table th:nth-child(1){width:${showWarranty ? "38%" : "48%"}}.items-table th:nth-child(2){width:8%;text-align:center}.items-table th:nth-child(3){width:15%;text-align:right}.items-table th:nth-child(4){width:16%;text-align:right}${showWarranty ? ".items-table th:nth-child(5){width:23%}" : ""}
+        .items-table td:nth-child(2){text-align:center}.items-table td:nth-child(3),.items-table td:nth-child(4){text-align:right;white-space:nowrap}td strong,td small{display:block}td small{color:#64748b;font-size:7pt;margin-top:2px}tr{break-inside:avoid}
+        .gst-table{margin-top:4px;font-size:7pt}.gst-table th,.gst-table td{padding:3px 5px;text-align:right;white-space:nowrap}.gst-table th:first-child,.gst-table td:first-child{text-align:left}
         .totals{width:min(100%,68mm);margin:9px 0 0 auto;font-size:8pt}.totals div{display:flex;justify-content:space-between;gap:10px;padding:4px 2px}.grand{font-size:11pt;font-weight:700;border-top:1.5px solid #172033;margin-top:3px;padding-top:6px!important}
         .terms{margin-top:12px;padding:8px;border:1px solid #dce3ec;border-radius:4px;font-size:7.5pt;color:#344054}.terms h3{font-size:8pt;margin:0 0 4px}.terms p{margin:3px 0}
         .cancelled-banner{margin:0 0 10px;padding:8px 10px;border:2px solid #b91c1c;background:#fef2f2;color:#b91c1c;border-radius:4px;text-align:center;font-weight:700;font-size:10pt;letter-spacing:.06em}
@@ -323,7 +344,7 @@ export function printInvoice({
           <div class="invoice-meta"><h2>${escapeHtml(settings.title)}</h2><div><strong>Invoice:</strong> ${escapeHtml(savedInvoiceNumber)}</div><div><strong>${escapeHtml(invoiceBranch?.branch_code || "")}</strong></div><div><strong>Date:</strong> ${escapeHtml(billDate)}</div><div><strong>Payment:</strong> ${escapeHtml(formatPaymentMethod(paymentMethod))}</div>${isDuplicateCopy ? `<div class="duplicate-badge">DUPLICATE COPY</div>` : ""}${isDuplicateCopy && (reprintedAt || reprintedBy) ? `<div class="reprint-meta">Reprinted${reprintedAt ? `: ${escapeHtml(formatBusinessDateTime(reprintedAt))}` : ""}${reprintedBy ? ` by ${escapeHtml(reprintedBy)}` : ""}</div>` : ""}${isCancelled ? `<div class="cancelled-badge">CANCELLED</div>` : ""}</div></header>
         <div class="shop-details">${branchGst}${socialLine}</div>
         <section class="details"><div><strong>Bill To</strong><br>${safeCustomerName}<br>Mobile: ${safeCustomerMobile}<br>Address: ${safeAddress}</div><div class="billed-by"><strong>Billed by</strong><br>${safeCashierName}</div></section>
-        <table><thead><tr><th>Product</th><th>Qty</th><th>Rate</th><th>Amount</th>${warrantyHeading}</tr></thead><tbody>${rows}</tbody></table>
+        <table class="items-table"><thead><tr><th>Product</th><th>Qty</th><th>Rate</th><th>Amount</th>${warrantyHeading}</tr></thead><tbody>${rows}</tbody></table>
         <div class="totals"><div><span>Subtotal</span><strong>₹${printedSubtotal.toFixed(2)}</strong></div><div><span>Discount</span><strong>- ₹${printedDiscount.toFixed(2)}</strong></div>
           ${effectiveGstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><strong>₹${printedGst.toFixed(2)}</strong></div>` : ""}
           <div class="grand"><span>Total</span><strong>₹${printedGrandTotal.toFixed(2)}</strong></div></div>

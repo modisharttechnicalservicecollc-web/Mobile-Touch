@@ -98,7 +98,7 @@ export default function Billing({
   const [customerName, setCustomerName] = useState("");
   const [alternate, setAlternate] = useState("");
   const [address, setAddress] = useState("");
-  const [customerStatus, setCustomerStatus] = useState<"empty" | "existing" | "new">("empty");
+  const [customerStatus, setCustomerStatus] = useState<"empty" | "existing" | "new" | "walkin">("empty");
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [customerLookupLoading, setCustomerLookupLoading] = useState(false);
   const [customerSaving, setCustomerSaving] = useState(false);
@@ -118,6 +118,7 @@ export default function Billing({
   const [lastSavedSale, setLastSavedSale] = useState<{
     id: string;
     invoice_number: string;
+    hasMobile: boolean;
   } | null>(null);
   const scanInputRef = useRef<HTMLInputElement | null>(null);
   const draftReadyRef = useRef(false);
@@ -352,6 +353,16 @@ export default function Billing({
   const gstAmount = billBreakdown.gstTotal;
   const finalTotal = billBreakdown.grandTotal;
 
+  function selectWalkInCustomer() {
+    setCustomerMobile("");
+    setCustomerId(null);
+    setCustomerName("Walk-in customer");
+    setAlternate("");
+    setAddress("");
+    setCustomerStatus("walkin");
+    setCustomerLookupLoading(false);
+  }
+
   async function findCustomer(mobile: string) {
     const cleanNumber = mobile.replace(/\D/g, "").slice(0, 10);
 
@@ -572,21 +583,7 @@ export default function Billing({
     showFeedback("success", `Added ${product.name} (${product.code})`);
   }
 
-  function updateCartQuantity(code: string) {
-    const item = cart.find((cartItem) => cartItem.product.code === code);
-    if (!item) return;
-
-    const newQuantity = Number(editingQuantities[code]);
-
-    if (
-      !Number.isInteger(newQuantity) ||
-      newQuantity < 1 ||
-      newQuantity > item.product.stock
-    ) {
-      toast.error("Please enter a valid quantity within available stock.");
-      return;
-    }
-
+  function applyCartQuantity(code: string, newQuantity: number) {
     setCart((previous) =>
       previous.map((cartItem) =>
         cartItem.product.code === code
@@ -603,14 +600,51 @@ export default function Billing({
           : cartItem
       )
     );
+    setDiscountApplied(false);
+  }
 
+  function handleStepQuantity(code: string, delta: number) {
+    const item = cart.find((cartItem) => cartItem.product.code === code);
+    if (!item) return;
+    const next = item.quantity + delta;
+    if (next < 1) return;
+    if (next > item.product.stock) {
+      toast.error(`Only ${item.product.stock} in stock for ${item.product.name}.`);
+      return;
+    }
     setEditingQuantities((previous) => {
       const updated = { ...previous };
       delete updated[code];
       return updated;
     });
+    applyCartQuantity(code, next);
+  }
 
-    setDiscountApplied(false);
+  function handleQuantityInput(code: string, rawValue: string) {
+    const item = cart.find((cartItem) => cartItem.product.code === code);
+    if (!item) return;
+
+    const trimmed = rawValue.trim();
+    const parsed = Number(trimmed);
+    if (
+      trimmed !== "" &&
+      Number.isInteger(parsed) &&
+      parsed >= 1 &&
+      parsed <= item.product.stock
+    ) {
+      setEditingQuantities((previous) => {
+        const updated = { ...previous };
+        delete updated[code];
+        return updated;
+      });
+      applyCartQuantity(code, parsed);
+      return;
+    }
+
+    setEditingQuantities((previous) => ({
+      ...previous,
+      [code]: rawValue,
+    }));
   }
 
   function updateWarranty(code: string, warranty: boolean) {
@@ -735,14 +769,29 @@ export default function Billing({
       return false;
     }
 
+    for (const item of cart) {
+      const draft = editingQuantities[item.product.code];
+      const checkQty = draft !== undefined ? Number(draft) : item.quantity;
+      if (!Number.isInteger(checkQty) || checkQty < 1) {
+        toast.error(`Enter a valid quantity for ${item.product.name}.`);
+        return false;
+      }
+      if (checkQty > item.product.stock) {
+        toast.error(`Only ${item.product.stock} in stock for ${item.product.name}.`);
+        return false;
+      }
+    }
+
+    const isWalkIn = customerStatus === "walkin";
     if (
-      customerMobile.length !== 10 ||
-      !customerName.trim() ||
-      !customerId ||
-      customerLookupLoading ||
-      customerSaving
+      !isWalkIn &&
+      (customerMobile.length !== 10 ||
+        !customerName.trim() ||
+        !customerId ||
+        customerLookupLoading ||
+        customerSaving)
     ) {
-      toast.error("Please find or register a customer before printing.");
+      toast.error("Select a customer by mobile number or tap Walk-in customer.");
       return false;
     }
 
@@ -882,7 +931,11 @@ export default function Billing({
         clearBillingDraft(getBillingDraftKey(userId, selectedBranch));
       }
       if (result.sale_id) {
-        setLastSavedSale({ id: result.sale_id, invoice_number: savedInvoiceNumber });
+        setLastSavedSale({
+          id: result.sale_id,
+          invoice_number: savedInvoiceNumber,
+          hasMobile: snapshotCustomerMobile.replace(/\D/g, "").length === 10,
+        });
       }
 
       const printWindow = window.open("", "_blank");
@@ -1063,23 +1116,25 @@ export default function Billing({
           <span>
             Last saved bill: <strong>{lastSavedSale.invoice_number}</strong>
           </span>
-          <button
-            type="button"
-            className="add-button"
-            disabled={sharingId === lastSavedSale.id}
-            onClick={async () => {
-              try {
-                setSharingId(lastSavedSale.id);
-                await shareSaleOnWhatsApp(lastSavedSale.id);
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : "Unable to share bill.");
-              } finally {
-                setSharingId("");
-              }
-            }}
-          >
-            {sharingId === lastSavedSale.id ? "Preparing..." : "Share on WhatsApp"}
-          </button>
+          {lastSavedSale.hasMobile && (
+            <button
+              type="button"
+              className="add-button"
+              disabled={sharingId === lastSavedSale.id}
+              onClick={async () => {
+                try {
+                  setSharingId(lastSavedSale.id);
+                  await shareSaleOnWhatsApp(lastSavedSale.id);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Unable to share bill.");
+                } finally {
+                  setSharingId("");
+                }
+              }}
+            >
+              {sharingId === lastSavedSale.id ? "Preparing..." : "Share on WhatsApp"}
+            </button>
+          )}
         </div>
       )}
 
@@ -1120,6 +1175,7 @@ export default function Billing({
             customerSaving={customerSaving}
             savingBill={savingBill}
             onMobileChange={findCustomer}
+            onWalkInCustomer={selectWalkInCustomer}
             onNameChange={setCustomerName}
             onAlternateChange={setAlternate}
             onAddressChange={setAddress}
@@ -1131,13 +1187,8 @@ export default function Billing({
             editingQuantities={editingQuantities}
             gstEnabled={effectiveGstEnabled}
             canOverrideGst={canOverrideGst}
-            onQuantityDraftChange={(productCode, value) =>
-              setEditingQuantities((previous) => ({
-                ...previous,
-                [productCode]: value,
-              }))
-            }
-            onUpdateCartQuantity={updateCartQuantity}
+            onQuantityInput={handleQuantityInput}
+            onStepQuantity={handleStepQuantity}
             onUpdateWarranty={updateWarranty}
             onUpdateSerialNumber={updateSerialNumber}
             onUpdateGstOverride={updateGstOverride}
@@ -1239,7 +1290,8 @@ export default function Billing({
                         >
                           {reprintingId === bill.id ? "Loading..." : "Re-print"}
                         </button>
-                        {String(bill.status || "").toLowerCase() !== "cancelled" && (
+                        {String(bill.status || "").toLowerCase() !== "cancelled" &&
+                          Boolean(bill.customer_mobile && bill.customer_mobile.replace(/\D/g, "").length >= 10) && (
                           <button
                             type="button"
                             className="add-button"

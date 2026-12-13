@@ -19,6 +19,7 @@ type Branch = {
   id: string;
   branch_code: string;
   branch_name: string;
+  invoice_shop_name?: string | null;
   address: string | null;
   phone: string | null;
   gst_number: string | null;
@@ -42,6 +43,7 @@ type InvoiceSettings = {
 };
 type BranchForm = {
   branch_name: string;
+  invoice_shop_name: string;
   address: string;
   phone: string;
   gst_number: string;
@@ -83,6 +85,7 @@ function legacyHandleToInstagramUrl(raw?: string | null): string {
 function formFromBranch(branch: Branch): BranchForm {
   return {
     branch_name: branch.branch_name || "",
+    invoice_shop_name: branch.invoice_shop_name || "",
     address: branch.address || "",
     phone: branch.phone || "",
     gst_number: branch.gst_number || "",
@@ -127,7 +130,7 @@ export default function Settings({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [branchForm, setBranchForm] = useState<BranchForm>({
-    branch_name: "", address: "", phone: "", gst_number: "", logo_url: "",
+    branch_name: "", invoice_shop_name: "", address: "", phone: "", gst_number: "", logo_url: "",
     social_media: { whatsapp: "", instagram: "", facebook: "" },
     invoice_settings: DEFAULT_INVOICE_SETTINGS,
     monthly_sales_target: "",
@@ -260,6 +263,7 @@ export default function Settings({
         body: JSON.stringify({
           branch_id: selectedBranch,
           ...branchForm,
+          invoice_shop_name: branchForm.invoice_shop_name.trim() || null,
           social_media: {
             ...branchForm.social_media,
             instagram: "",
@@ -293,6 +297,7 @@ export default function Settings({
       invoiceBranch: {
         branch_code: currentBranch?.branch_code || "BR1",
         branch_name: branchForm.branch_name || currentBranch?.branch_name || "Mobile Touch",
+        invoice_shop_name: branchForm.invoice_shop_name.trim() || null,
         address: branchForm.address || null,
         phone: branchForm.phone || null,
         gst_number: branchForm.gst_number || null,
@@ -529,6 +534,15 @@ export default function Settings({
                   <small>PNG, JPG or WebP; maximum 750 KB.</small>
                 </div>
                 <label>Paper size<select value={branchForm.invoice_settings.paper_size} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, paper_size: event.target.value as "A5" | "A4" | "80mm" } })}><option value="A5">A5 portrait</option><option value="A4">A4 portrait</option><option value="80mm">80mm thermal</option></select></label>
+                <label>
+                  Shop name on invoice
+                  <input
+                    maxLength={120}
+                    value={branchForm.invoice_shop_name}
+                    onChange={(event) => setBranchForm({ ...branchForm, invoice_shop_name: event.target.value })}
+                    placeholder={branchForm.branch_name || "Business display name (e.g. Mobile Touch)"}
+                  />
+                </label>
                 <label>Invoice heading<input maxLength={50} required value={branchForm.invoice_settings.title} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, title: event.target.value } })} /></label>
                 <label>Shop subtitle<input maxLength={100} value={branchForm.invoice_settings.subtitle} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, subtitle: event.target.value } })} /></label>
                 {profile.role === "owner" && (

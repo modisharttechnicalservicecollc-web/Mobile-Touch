@@ -5,8 +5,8 @@ type BillingCartProps = {
   editingQuantities: Record<string, string>;
   gstEnabled?: boolean;
   canOverrideGst?: boolean;
-  onQuantityDraftChange: (productCode: string, value: string) => void;
-  onUpdateCartQuantity: (productCode: string) => void;
+  onQuantityInput: (productCode: string, value: string) => void;
+  onStepQuantity: (productCode: string, delta: number) => void;
   onUpdateWarranty: (productCode: string, warranty: boolean) => void;
   onUpdateSerialNumber: (productCode: string, index: number, value: string) => void;
   onUpdateGstOverride?: (
@@ -16,6 +16,14 @@ type BillingCartProps = {
   ) => void;
   onRemoveFromBill: (productCode: string) => void;
 };
+
+const moneyInr = (value: number) =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(value) || 0);
 
 const GST_OVERRIDE_OPTIONS: Array<{
   value: string;
@@ -58,8 +66,8 @@ export function BillingCart({
   editingQuantities,
   gstEnabled = true,
   canOverrideGst = false,
-  onQuantityDraftChange,
-  onUpdateCartQuantity,
+  onQuantityInput,
+  onStepQuantity,
   onUpdateWarranty,
   onUpdateSerialNumber,
   onUpdateGstOverride,
@@ -71,128 +79,132 @@ export function BillingCart({
 
   return (
     <div className="cart-items">
-      {cart.map((item) => (
-        <div className="cart-item" key={item.product.code}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-            <h3 style={{ margin: 0 }}>{item.product.name}</h3>
-            {canOverrideGst && gstEnabled && onUpdateGstOverride ? (
-              <select
-                aria-label={`GST rate and mode for ${item.product.name}`}
-                value={currentLineGstKey(item)}
-                onChange={(e) => {
-                  const opt = GST_OVERRIDE_OPTIONS.find((o) => o.value === e.target.value);
-                  if (!opt) return;
-                  const prodRate = Number(item.product.gst_rate ?? 18);
-                  const prodMode: GstModeOverride =
-                    prodRate === 0
-                      ? "none"
-                      : item.product.price_includes_gst !== false
-                        ? "inclusive"
-                        : "exclusive";
-                  const isDefault = opt.mode === prodMode && opt.rate === prodRate;
-                  onUpdateGstOverride(
-                    item.product.code,
-                    isDefault ? null : opt.mode,
-                    isDefault ? null : opt.rate
-                  );
-                }}
-                style={{
-                  fontSize: "12px",
-                  fontWeight: 700,
-                  padding: "4px 8px",
-                  borderRadius: "999px",
-                  border: "1px solid var(--border-color)",
-                  background: "var(--brand-soft, #eff6ff)",
-                  color: "var(--brand-primary, #1d4ed8)",
-                  width: "auto",
-                }}
+      {cart.map((item) => {
+        const draftValue = editingQuantities[item.product.code];
+        const displayQty = draftValue !== undefined ? draftValue : String(item.quantity);
+        const numericDraft = Number(displayQty);
+        const exceedsStock =
+          Number.isFinite(numericDraft) && numericDraft > item.product.stock;
+
+        return (
+          <div className="cart-item cart-item-compact" key={item.product.code}>
+            <div className="cart-row-main">
+              <div className="cart-row-info">
+                <strong>{item.product.name}</strong>
+                <small>
+                  {item.product.code} · {moneyInr(item.product.price)}
+                </small>
+              </div>
+
+              {canOverrideGst && gstEnabled && onUpdateGstOverride ? (
+                <select
+                  aria-label={`GST rate and mode for ${item.product.name}`}
+                  value={currentLineGstKey(item)}
+                  onChange={(e) => {
+                    const opt = GST_OVERRIDE_OPTIONS.find((o) => o.value === e.target.value);
+                    if (!opt) return;
+                    const prodRate = Number(item.product.gst_rate ?? 18);
+                    const prodMode: GstModeOverride =
+                      prodRate === 0
+                        ? "none"
+                        : item.product.price_includes_gst !== false
+                          ? "inclusive"
+                          : "exclusive";
+                    const isDefault = opt.mode === prodMode && opt.rate === prodRate;
+                    onUpdateGstOverride(
+                      item.product.code,
+                      isDefault ? null : opt.mode,
+                      isDefault ? null : opt.rate
+                    );
+                  }}
+                  className="cart-gst-select"
+                >
+                  {GST_OVERRIDE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="cart-gst-chip">{lineGstChipLabel(item, gstEnabled)}</span>
+              )}
+
+              <div className="qty-stepper" aria-label={`Quantity for ${item.product.name}`}>
+                <button
+                  type="button"
+                  aria-label={`Decrease quantity of ${item.product.name}`}
+                  onClick={() => onStepQuantity(item.product.code, -1)}
+                  disabled={item.quantity <= 1}
+                >
+                  −
+                </button>
+                <input
+                  type="number"
+                  min="1"
+                  aria-label={`Quantity of ${item.product.name}`}
+                  value={displayQty}
+                  onChange={(e) => onQuantityInput(item.product.code, e.target.value)}
+                />
+                <button
+                  type="button"
+                  aria-label={`Increase quantity of ${item.product.name}`}
+                  onClick={() => onStepQuantity(item.product.code, 1)}
+                >
+                  +
+                </button>
+              </div>
+
+              <strong className="cart-row-amount">
+                {moneyInr(item.product.price * item.quantity)}
+              </strong>
+
+              <button
+                type="button"
+                className="cart-row-remove"
+                aria-label={`Remove ${item.product.name}`}
+                onClick={() => onRemoveFromBill(item.product.code)}
+                title="Remove"
               >
-                {GST_OVERRIDE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span
-                style={{
-                  fontSize: "12px",
-                  fontWeight: 700,
-                  padding: "4px 10px",
-                  borderRadius: "999px",
-                  background: "var(--bg-muted, #f1f5f9)",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                {lineGstChipLabel(item, gstEnabled)}
-              </span>
-            )}
-          </div>
-          <p>Code: {item.product.code}</p>
-          <p>Price: &#8377;{item.product.price}</p>
+                ✕
+              </button>
+            </div>
 
-          <label>Quantity</label>
-          <input
-            type="number"
-            min="1"
-            max={item.product.stock}
-            value={editingQuantities[item.product.code] ?? String(item.quantity)}
-            onChange={(e) => onQuantityDraftChange(item.product.code, e.target.value)}
-          />
-
-          <button
-            className="add-button"
-            onClick={() => onUpdateCartQuantity(item.product.code)}
-          >
-            Update Quantity
-          </button>
-
-          <p>
-            Amount:{" "}
-            {new Intl.NumberFormat("en-IN", {
-              style: "currency",
-              currency: "INR",
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            }).format(item.product.price * item.quantity)}
-          </p>
-
-          <div className="warranty-control">
-            <label className="warranty-toggle">
-              <input
-                type="checkbox"
-                checked={item.warranty}
-                onChange={(e) => onUpdateWarranty(item.product.code, e.target.checked)}
-              />
-              <span>Warranty</span>
-            </label>
-
-            {item.warranty && (
-              <div className="serial-field">
-                {Array.from({ length: item.quantity }, (_, index) => (
-                  <div key={index}>
-                    <label>Serial Number {index + 1} *</label>
-                    <input
-                      value={item.serialNumbers?.[index] ?? ""}
-                      onChange={(e) =>
-                        onUpdateSerialNumber(item.product.code, index, e.target.value)
-                      }
-                      placeholder={`Enter serial number ${index + 1}`}
-                    />
-                  </div>
-                ))}
+            {exceedsStock && (
+              <div style={{ fontSize: "12px", color: "#b91c1c", fontWeight: 600 }}>
+                Only {item.product.stock} in stock
               </div>
             )}
-          </div>
 
-          <button
-            className="remove-button"
-            onClick={() => onRemoveFromBill(item.product.code)}
-          >
-            Remove Product
-          </button>
-        </div>
-      ))}
+            <div className="warranty-control">
+              <label className="warranty-toggle">
+                <input
+                  type="checkbox"
+                  checked={item.warranty}
+                  onChange={(e) => onUpdateWarranty(item.product.code, e.target.checked)}
+                />
+                <span>Warranty</span>
+              </label>
+
+              {item.warranty && (
+                <div className="serial-field">
+                  {Array.from({ length: item.quantity }, (_, index) => (
+                    <div key={index}>
+                      <label>Serial Number {index + 1} *</label>
+                      <input
+                        value={item.serialNumbers?.[index] ?? ""}
+                        onChange={(e) =>
+                          onUpdateSerialNumber(item.product.code, index, e.target.value)
+                        }
+                        placeholder={`Enter serial number ${index + 1}`}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

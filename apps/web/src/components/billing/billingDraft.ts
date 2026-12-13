@@ -12,7 +12,7 @@ export type BillingDraft = {
   alternate: string;
   address: string;
   customerId: string | null;
-  customerStatus: "empty" | "existing" | "new";
+  customerStatus: "empty" | "existing" | "new" | "walkin";
   paymentMethod: SalePaymentMethod;
   discountMode: "percent" | "amount";
   discountValue: string;

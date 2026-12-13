@@ -39,6 +39,7 @@ type SharedItem = {
 type SharedBranch = {
   branch_name: string;
   branch_code: string;
+  invoice_shop_name?: string | null;
   address: string | null;
   phone: string | null;
   gst_number: string | null;
@@ -267,15 +268,22 @@ export default function PublicBillView({
             )}
             <div>
               <h1 style={{ margin: 0, fontSize: "20px" }}>
-                {branch?.branch_name || branding.shop_name}
+                {branch?.invoice_shop_name?.trim() || branch?.branch_name || branding.shop_name}
               </h1>
               {settings.subtitle && (
                 <p style={{ margin: "2px 0", fontSize: "12px", color: "#526277" }}>
                   {settings.subtitle}
                 </p>
               )}
-              {branch?.address && (
-                <div style={{ fontSize: "12px", color: "#334155" }}>{branch.address}</div>
+              {(branch?.invoice_shop_name?.trim() || branch?.address) && (
+                <div style={{ fontSize: "12px", color: "#334155" }}>
+                  {[
+                    branch?.invoice_shop_name?.trim() ? branch.branch_name : "",
+                    branch?.address || "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </div>
               )}
               {branch?.phone && (
                 <div style={{ fontSize: "12px", color: "#334155" }}>
@@ -292,7 +300,9 @@ export default function PublicBillView({
 
           <div style={{ textAlign: "right", fontSize: "13px" }}>
             <h2 style={{ margin: "0 0 6px", fontSize: "16px" }}>
-              {settings.title || "Retail Invoice"}
+              {(branch?.gst_registration_type || "regular") === "regular"
+                ? settings.title || "Retail Invoice"
+                : "Bill of Supply"}
             </h2>
             <div>
               <strong>Invoice:</strong> {sale.invoice_number}

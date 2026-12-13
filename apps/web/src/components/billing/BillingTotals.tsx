@@ -133,17 +133,17 @@ export function BillingTotals({
           </div>
         ) : (
           <>
-            <div className="segmented-control" role="group" aria-label="GST bill switch">
+            <div className="segmented-control billing-gst-segmented" role="group" aria-label="GST bill switch">
               <button
                 type="button"
-                className={gstEnabled ? "active" : ""}
+                className={`segmented-btn ${gstEnabled ? "active" : ""}`}
                 onClick={() => onGstEnabledChange(true)}
               >
                 GST Bill
               </button>
               <button
                 type="button"
-                className={!gstEnabled ? "active" : ""}
+                className={`segmented-btn ${!gstEnabled ? "active" : ""}`}
                 onClick={() => onGstEnabledChange(false)}
               >
                 Non-GST Bill

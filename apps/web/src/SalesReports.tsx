@@ -434,7 +434,7 @@ export default function SalesReports({
               >
                 {printingId === s.id ? "Loading..." : "Re-print"}
               </button>
-              {!isCancelled && (
+              {!isCancelled && Boolean(s.customer_mobile && s.customer_mobile.replace(/\D/g, "").length >= 10) && (
                 <button
                   type="button"
                   className="module-secondary"
@@ -1004,7 +1004,7 @@ export default function SalesReports({
                           >
                             {printingId === sale.id ? "Loading..." : "Re-print"}
                           </button>
-                          {!isCancelled && (
+                          {!isCancelled && Boolean(sale.customer_mobile && sale.customer_mobile.replace(/\D/g, "").length >= 10) && (
                             <button
                               type="button"
                               onClick={() => void shareBill(sale)}
