@@ -140,3 +140,21 @@ test("calculateBillBreakdown applies per-line GST mode overrides (inclusive / ex
   assert.equal(res.lines[1].gstAmount, 0);
   assert.equal(res.lines[1].gstRate, 0);
 });
+
+test("calculateBillBreakdown overrides 0% product (1199) to 18% +GST and 18% incl.", () => {
+  const excl = item(1199, 1, 0, true);
+  excl.gst_mode_override = "exclusive";
+  excl.gst_rate_override = 18;
+  const resExcl = calculateBillBreakdown([excl], 0, true);
+  assert.equal(resExcl.taxableTotal, 1199);
+  assert.equal(resExcl.gstTotal, 215.82);
+  assert.equal(resExcl.grandTotal, 1414.82);
+
+  const incl = item(1199, 1, 0, true);
+  incl.gst_mode_override = "inclusive";
+  incl.gst_rate_override = 18;
+  const resIncl = calculateBillBreakdown([incl], 0, true);
+  assert.equal(resIncl.taxableTotal, 1016.1);
+  assert.equal(resIncl.gstTotal, 182.9);
+  assert.equal(resIncl.grandTotal, 1199);
+});

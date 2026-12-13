@@ -9,16 +9,46 @@ type BillingCartProps = {
   onUpdateCartQuantity: (productCode: string) => void;
   onUpdateWarranty: (productCode: string, warranty: boolean) => void;
   onUpdateSerialNumber: (productCode: string, index: number, value: string) => void;
-  onUpdateGstOverride?: (productCode: string, override: GstModeOverride | null) => void;
+  onUpdateGstOverride?: (
+    productCode: string,
+    modeOverride: GstModeOverride | null,
+    rateOverride: number | null
+  ) => void;
   onRemoveFromBill: (productCode: string) => void;
 };
 
-function lineGstChipLabel(item: CartItem, gstEnabled: boolean): string {
-  if (!gstEnabled) return "No GST";
-  const rate = Number(item.product.gst_rate ?? 18);
+const GST_OVERRIDE_OPTIONS: Array<{
+  value: string;
+  label: string;
+  mode: GstModeOverride;
+  rate: number;
+}> = [
+  { value: "none:0", label: "No GST", mode: "none", rate: 0 },
+  { value: "inclusive:5", label: "5% incl.", mode: "inclusive", rate: 5 },
+  { value: "exclusive:5", label: "5% +GST", mode: "exclusive", rate: 5 },
+  { value: "inclusive:12", label: "12% incl.", mode: "inclusive", rate: 12 },
+  { value: "exclusive:12", label: "12% +GST", mode: "exclusive", rate: 12 },
+  { value: "inclusive:18", label: "18% incl.", mode: "inclusive", rate: 18 },
+  { value: "exclusive:18", label: "18% +GST", mode: "exclusive", rate: 18 },
+  { value: "inclusive:28", label: "28% incl.", mode: "inclusive", rate: 28 },
+  { value: "exclusive:28", label: "28% +GST", mode: "exclusive", rate: 28 },
+];
+
+function currentLineGstKey(item: CartItem): string {
+  const rate = Number(item.gst_rate_override ?? item.product.gst_rate ?? 18);
   const mode =
     item.gst_mode_override ||
-    (item.product.price_includes_gst !== false ? "inclusive" : "exclusive");
+    (rate === 0 ? "none" : item.product.price_includes_gst !== false ? "inclusive" : "exclusive");
+  if (mode === "none" || rate === 0) return "none:0";
+  return `${mode}:${rate}`;
+}
+
+function lineGstChipLabel(item: CartItem, gstEnabled: boolean): string {
+  if (!gstEnabled) return "No GST";
+  const rate = Number(item.gst_rate_override ?? item.product.gst_rate ?? 18);
+  const mode =
+    item.gst_mode_override ||
+    (rate === 0 ? "none" : item.product.price_includes_gst !== false ? "inclusive" : "exclusive");
   if (mode === "none" || rate === 0) return "No GST";
   return mode === "inclusive" ? `${rate}% incl.` : `${rate}% +GST`;
 }
@@ -47,18 +77,23 @@ export function BillingCart({
             <h3 style={{ margin: 0 }}>{item.product.name}</h3>
             {canOverrideGst && gstEnabled && onUpdateGstOverride ? (
               <select
-                aria-label={`GST mode for ${item.product.name}`}
-                value={
-                  item.gst_mode_override ||
-                  (item.product.price_includes_gst !== false ? "inclusive" : "exclusive")
-                }
+                aria-label={`GST rate and mode for ${item.product.name}`}
+                value={currentLineGstKey(item)}
                 onChange={(e) => {
-                  const chosen = e.target.value as GstModeOverride;
-                  const prodDefault =
-                    item.product.price_includes_gst !== false ? "inclusive" : "exclusive";
+                  const opt = GST_OVERRIDE_OPTIONS.find((o) => o.value === e.target.value);
+                  if (!opt) return;
+                  const prodRate = Number(item.product.gst_rate ?? 18);
+                  const prodMode: GstModeOverride =
+                    prodRate === 0
+                      ? "none"
+                      : item.product.price_includes_gst !== false
+                        ? "inclusive"
+                        : "exclusive";
+                  const isDefault = opt.mode === prodMode && opt.rate === prodRate;
                   onUpdateGstOverride(
                     item.product.code,
-                    chosen === prodDefault ? null : chosen
+                    isDefault ? null : opt.mode,
+                    isDefault ? null : opt.rate
                   );
                 }}
                 style={{
@@ -72,9 +107,11 @@ export function BillingCart({
                   width: "auto",
                 }}
               >
-                <option value="inclusive">{Number(item.product.gst_rate ?? 18)}% incl.</option>
-                <option value="exclusive">{Number(item.product.gst_rate ?? 18)}% +GST</option>
-                <option value="none">No GST (0%)</option>
+                {GST_OVERRIDE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             ) : (
               <span

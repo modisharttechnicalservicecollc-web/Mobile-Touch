@@ -223,7 +223,8 @@ test("POST /api/sales rejects staff GST override (403) and passes owner override
       {
         product_id: "22222222-2222-4222-8222-222222222222",
         quantity: 1,
-        gst_mode_override: "none",
+        gst_mode_override: "exclusive",
+        gst_rate_override: 18,
       },
     ],
   });
@@ -244,7 +245,8 @@ test("POST /api/sales rejects staff GST override (403) and passes owner override
       body,
     }).then((r) => r.json().then((j) => ({ status: r.status, j })));
     assert.equal(ownerRes.status, 201);
-    assert.equal(rpcArgs.p_items[0].gst_mode_override, "none");
+    assert.equal(rpcArgs.p_items[0].gst_mode_override, "exclusive");
+    assert.equal(rpcArgs.p_items[0].gst_rate_override, 18);
   } finally {
     await new Promise((r) => server.close(r));
     supabaseAdmin.auth.getUser = origAuth;

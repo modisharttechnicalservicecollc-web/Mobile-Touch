@@ -652,11 +652,19 @@ export default function Billing({
     );
   }
 
-  function updateGstOverride(code: string, override: GstModeOverride | null) {
+  function updateGstOverride(
+    code: string,
+    modeOverride: GstModeOverride | null,
+    rateOverride: number | null
+  ) {
     setCart((previous) =>
       previous.map((item) =>
         item.product.code === code
-          ? { ...item, gst_mode_override: override }
+          ? {
+              ...item,
+              gst_mode_override: modeOverride,
+              gst_rate_override: rateOverride,
+            }
           : item
       )
     );
@@ -775,7 +783,11 @@ export default function Billing({
       const calc = billBreakdown.lines[idx];
       return {
         ...item,
-        gst_rate: calc?.gstRate ?? (gstEnabled ? Number(item.product.gst_rate ?? 18) : 0),
+        gst_rate:
+          calc?.gstRate ??
+          (gstEnabled
+            ? Number(item.gst_rate_override ?? item.product.gst_rate ?? 18)
+            : 0),
         price_includes_gst: calc?.priceIncludesGst ?? (item.product.price_includes_gst !== false),
         taxable_amount: calc?.taxableAmount,
         gst_amount: calc?.gstAmount,
@@ -827,6 +839,11 @@ export default function Billing({
               : [],
             ...(canOverrideGst && item.gst_mode_override
               ? { gst_mode_override: item.gst_mode_override }
+              : {}),
+            ...(canOverrideGst &&
+            item.gst_rate_override !== undefined &&
+            item.gst_rate_override !== null
+              ? { gst_rate_override: item.gst_rate_override }
               : {}),
           })),
         }),

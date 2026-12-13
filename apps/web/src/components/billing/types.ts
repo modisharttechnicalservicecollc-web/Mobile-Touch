@@ -23,6 +23,7 @@ export type CartItem = {
   serialNumber: string;
   serialNumbers: string[];
   gst_mode_override?: GstModeOverride | null;
+  gst_rate_override?: number | null;
   gst_rate?: number;
   price_includes_gst?: boolean;
   taxable_amount?: number;

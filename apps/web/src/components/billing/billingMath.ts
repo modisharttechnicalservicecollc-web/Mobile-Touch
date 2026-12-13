@@ -123,7 +123,9 @@ export function calculateBillBreakdown(
     allocatedDiscount = roundMoney(allocatedDiscount + discountShare);
     const netAmount = roundMoney(Math.max(0, grossLine - discountShare));
 
-    const prodRate = Number(item.gst_rate ?? item.product.gst_rate ?? 18);
+    const prodRate = Number(
+      item.gst_rate_override ?? item.gst_rate ?? item.product.gst_rate ?? 18
+    );
     let priceIncludesGst =
       item.price_includes_gst ?? item.product.price_includes_gst ?? true;
 

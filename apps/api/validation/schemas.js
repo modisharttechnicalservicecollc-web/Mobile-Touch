@@ -28,6 +28,13 @@ const saleItemSchema = z.object({
   serial_number: z.string().nullable().optional(),
   serial_numbers: z.array(z.string()).optional(),
   gst_mode_override: z.enum(["inclusive", "exclusive", "none"]).nullable().optional(),
+  gst_rate_override: z.coerce
+    .number()
+    .refine((v) => [0, 5, 12, 18, 28].includes(v), {
+      message: "GST rate override must be 0, 5, 12, 18, or 28.",
+    })
+    .nullable()
+    .optional(),
 });
 
 const createSaleSchema = z.object({

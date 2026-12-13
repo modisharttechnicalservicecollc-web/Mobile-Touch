@@ -288,7 +288,13 @@ router.post(
         });
       }
 
-      const hasOverride = Array.isArray(items) && items.some((item) => Boolean(item.gst_mode_override));
+      const hasOverride =
+        Array.isArray(items) &&
+        items.some(
+          (item) =>
+            Boolean(item.gst_mode_override) ||
+            (item.gst_rate_override !== undefined && item.gst_rate_override !== null)
+        );
       if (hasOverride && profile.role === "staff") {
         return sendError(res, {
           status: 403,
