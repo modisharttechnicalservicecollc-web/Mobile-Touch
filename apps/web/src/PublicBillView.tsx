@@ -38,6 +38,7 @@ type SharedBranch = {
   phone: string | null;
   gst_number: string | null;
   logo_url: string | null;
+  instagram_url?: string | null;
   invoice_settings?: {
     title?: string;
     subtitle?: string;
@@ -414,6 +415,31 @@ export default function PublicBillView({
             <span>{money(sale.grand_total)}</span>
           </div>
         </div>
+
+        {branch?.instagram_url && (
+          <div style={{ marginTop: "20px", textAlign: "center" }}>
+            <a
+              href={branch.instagram_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="instagram-follow-btn"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="ig-btn-grad" x1="0" y1="24" x2="24" y2="0" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#f58529" />
+                    <stop offset="50%" stopColor="#dd2a7b" />
+                    <stop offset="100%" stopColor="#515bd4" />
+                  </linearGradient>
+                </defs>
+                <rect x="2" y="2" width="20" height="20" rx="6" fill="url(#ig-btn-grad)" stroke="#ffffff" strokeWidth="1.6" />
+                <circle cx="12" cy="12" r="4.2" stroke="#ffffff" strokeWidth="1.8" />
+                <circle cx="17.5" cy="6.5" r="1.2" fill="#ffffff" />
+              </svg>
+              <span>Follow us on Instagram</span>
+            </a>
+          </div>
+        )}
 
         {settings.footer && (
           <footer

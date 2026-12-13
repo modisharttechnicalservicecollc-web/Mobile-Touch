@@ -24,6 +24,8 @@ type Branch = {
   logo_url: string | null;
   social_media: Partial<SocialMedia> | null;
   invoice_settings: Partial<InvoiceSettings> | null;
+  monthly_sales_target?: number | null;
+  instagram_url?: string | null;
 };
 type SocialMedia = { whatsapp: string; instagram: string; facebook: string };
 type InvoiceSettings = {
@@ -44,6 +46,8 @@ type BranchForm = {
   logo_url: string;
   social_media: SocialMedia;
   invoice_settings: InvoiceSettings;
+  monthly_sales_target: string;
+  instagram_url: string;
 };
 type Profile = {
   full_name: string;
@@ -76,6 +80,11 @@ function formFromBranch(branch: Branch): BranchForm {
       facebook: branch.social_media?.facebook || "",
     },
     invoice_settings: { ...DEFAULT_INVOICE_SETTINGS, ...(branch.invoice_settings || {}) },
+    monthly_sales_target:
+      branch.monthly_sales_target !== null && branch.monthly_sales_target !== undefined
+        ? String(branch.monthly_sales_target)
+        : "",
+    instagram_url: branch.instagram_url || "",
   };
 }
 
@@ -103,6 +112,8 @@ export default function Settings({
     branch_name: "", address: "", phone: "", gst_number: "", logo_url: "",
     social_media: { whatsapp: "", instagram: "", facebook: "" },
     invoice_settings: DEFAULT_INVOICE_SETTINGS,
+    monthly_sales_target: "",
+    instagram_url: "",
   });
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -212,11 +223,24 @@ export default function Settings({
   async function saveBranch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(""); setMessage("");
+    const igUrl = branchForm.instagram_url.trim();
+    if (igUrl && !/^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9._/?=&%-]+$/i.test(igUrl)) {
+      setError("Instagram page link must start with https://instagram.com/ or https://www.instagram.com/");
+      return;
+    }
     try {
       setSavingBranch(true);
       await apiFetch("/api/settings/branch", {
         method: "PATCH",
-        body: JSON.stringify({ branch_id: selectedBranch, ...branchForm }),
+        body: JSON.stringify({
+          branch_id: selectedBranch,
+          ...branchForm,
+          monthly_sales_target:
+            branchForm.monthly_sales_target.trim() === ""
+              ? null
+              : Number(branchForm.monthly_sales_target),
+          instagram_url: igUrl || null,
+        }),
       });
       setMessage("Branch details updated successfully.");
       await loadSettings();
@@ -412,6 +436,19 @@ export default function Settings({
             <label>Branch name<input required minLength={2} maxLength={100} value={branchForm.branch_name} onChange={(e) => setBranchForm({ ...branchForm, branch_name: e.target.value })} /></label>
             <label>Phone<input type="tel" maxLength={20} value={branchForm.phone} onChange={(e) => setBranchForm({ ...branchForm, phone: e.target.value })} /></label>
             <label>GST number<input maxLength={15} value={branchForm.gst_number} onChange={(e) => setBranchForm({ ...branchForm, gst_number: e.target.value.toUpperCase() })} placeholder="15 characters" /></label>
+            {profile.role === "owner" && (
+              <label>
+                Monthly sales target (₹)
+                <input
+                  type="number"
+                  min="0"
+                  step="100"
+                  placeholder="Optional monthly goal"
+                  value={branchForm.monthly_sales_target}
+                  onChange={(e) => setBranchForm({ ...branchForm, monthly_sales_target: e.target.value })}
+                />
+              </label>
+            )}
             <label className="module-wide">Address<textarea rows={3} maxLength={500} value={branchForm.address} onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })} /></label>
             <div className="module-wide module-actions">
               <button className="module-primary" disabled={savingBranch || !selectedBranch}>
@@ -466,7 +503,19 @@ export default function Settings({
                   </label>
                 )}
                 <label>WhatsApp<input maxLength={100} value={branchForm.social_media.whatsapp} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, whatsapp: event.target.value } })} placeholder="Phone number or WhatsApp link" /></label>
-                <label>Instagram<input maxLength={100} value={branchForm.social_media.instagram} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, instagram: event.target.value } })} placeholder="Instagram profile or handle" /></label>
+                <label>Instagram<input maxLength={100} value={branchForm.social_media.instagram} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, instagram: event.target.value } })} placeholder="Instagram handle" /></label>
+                {profile.role === "owner" && (
+                  <label>
+                    Instagram page link
+                    <input
+                      type="url"
+                      maxLength={200}
+                      value={branchForm.instagram_url}
+                      onChange={(event) => setBranchForm({ ...branchForm, instagram_url: event.target.value })}
+                      placeholder="https://www.instagram.com/yourshop"
+                    />
+                  </label>
+                )}
                 <label>Facebook<input maxLength={100} value={branchForm.social_media.facebook} onChange={(event) => setBranchForm({ ...branchForm, social_media: { ...branchForm.social_media, facebook: event.target.value } })} placeholder="Facebook page or profile" /></label>
                 <label className="module-wide">Footer message<textarea rows={2} maxLength={300} value={branchForm.invoice_settings.footer} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, footer: event.target.value } })} placeholder="Optional note printed at the bottom of the invoice" /></label>
                 <label className="invoice-setting-toggle"><input type="checkbox" checked={branchForm.invoice_settings.show_logo} onChange={(event) => setBranchForm({ ...branchForm, invoice_settings: { ...branchForm.invoice_settings, show_logo: event.target.checked } })} />Show logo on invoice</label>

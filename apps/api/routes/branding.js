@@ -4,22 +4,27 @@ const supabaseAdmin = require("../supabase");
 const { sendSuccess, sendError } = require("../utils/apiResponse");
 
 // Public read-only branding metadata for login screen, tab title, favicon, and wake-up UI.
-// Exposes only shop name, logo_url, and theme_color — never secrets or contact PII.
+// Exposes only shop name, logo_url, theme_color, and instagram_url — never secrets or contact PII.
 router.get("/", async (req, res) => {
   try {
     const branchId = typeof req.query.branch_id === "string" ? req.query.branch_id.trim() : "";
-    let query = supabaseAdmin
-      .from("branches")
-      .select("branch_name, logo_url, invoice_settings")
-      .eq("is_active", true)
-      .order("branch_code", { ascending: true })
-      .limit(1);
+    const buildQuery = (columns) => {
+      let q = supabaseAdmin
+        .from("branches")
+        .select(columns)
+        .eq("is_active", true)
+        .order("branch_code", { ascending: true })
+        .limit(1);
+      if (branchId && /^[0-9a-f-]{36}$/i.test(branchId)) {
+        q = q.eq("id", branchId);
+      }
+      return q;
+    };
 
-    if (branchId && /^[0-9a-f-]{36}$/i.test(branchId)) {
-      query = query.eq("id", branchId);
+    let { data, error } = await buildQuery("branch_name, logo_url, invoice_settings, instagram_url");
+    if (error && (error.code === "42703" || /instagram_url/i.test(error.message || ""))) {
+      ({ data, error } = await buildQuery("branch_name, logo_url, invoice_settings"));
     }
-
-    const { data, error } = await query;
     if (error) throw error;
 
     const branch = (data || [])[0] || null;
@@ -35,6 +40,7 @@ router.get("/", async (req, res) => {
         shop_name: branch?.branch_name || "Mobile Touch",
         logo_url: branch?.logo_url || null,
         theme_color: themeColor,
+        instagram_url: branch?.instagram_url || null,
       },
     });
   } catch (error) {

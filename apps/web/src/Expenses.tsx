@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { apiFetch } from "./lib/api";
 import { getCached, setCached, invalidateCache } from "./lib/clientCache";
 import { TableSkeleton } from "./components/ui/Skeleton";
+import { ShinyButton } from "./components/ui/ShinyButton";
 import {
   EXPENSE_PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
@@ -258,7 +259,7 @@ export default function Expenses({ role, branchId }: { role: "owner" | "admin"; 
           <label>Payment method<select required value={form.payment_method} onChange={(e) => setForm({ ...form, payment_method: e.target.value as ExpensePaymentMethod })}>{EXPENSE_PAYMENT_METHODS.map((method) => <option key={method} value={method}>{PAYMENT_METHOD_LABELS[method]}</option>)}</select></label>
           {role === "owner" && <label>Branch<select required value={form.branch_id} onChange={(e) => setForm({ ...form, branch_id: e.target.value })}><option value="">Select a branch</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.branch_name} ({branch.branch_code})</option>)}</select></label>}
           <label className="module-wide">Notes<textarea rows={2} maxLength={1000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Optional details" /></label>
-          <div className="module-wide module-actions"><button className="module-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save Expense"}</button></div>
+          <div className="module-wide module-actions"><ShinyButton type="submit" disabled={saving}>{saving ? "Saving…" : "Save Expense"}</ShinyButton></div>
         </form>
       </section>
 

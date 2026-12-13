@@ -1,6 +1,29 @@
+import qrcode from "qrcode-generator";
 import { formatPaymentMethod } from "../../constants/paymentMethods";
 import { formatBusinessDateTime } from "../../lib/dateTime";
 import type { CartItem, InvoiceBranch, SavedSaleTotals } from "./types";
+
+function extractInstagramHandle(url: string | null | undefined): string {
+  if (!url) return "";
+  try {
+    const parsed = new URL(url);
+    const segment = parsed.pathname.replace(/^\/+|\/+$/g, "").split("/")[0] || "";
+    return segment ? `@${segment.replace(/^@/, "")}` : "";
+  } catch {
+    return "";
+  }
+}
+
+function buildInstagramQrSvg(url: string): string {
+  try {
+    const qr = qrcode(0, "M");
+    qr.addData(url);
+    qr.make();
+    return qr.createSvgTag({ cellSize: 2, margin: 1, scalable: true });
+  } catch {
+    return "";
+  }
+}
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => {
@@ -137,6 +160,21 @@ export function printInvoice({
     )
     .join("");
 
+  const instagramUrl =
+    typeof invoiceBranch?.instagram_url === "string" ? invoiceBranch.instagram_url.trim() : "";
+  const instagramHandle =
+    extractInstagramHandle(instagramUrl) ||
+    (social.instagram ? `@${String(social.instagram).trim().replace(/^@/, "")}` : "");
+  const instagramQrSvg = instagramUrl ? buildInstagramQrSvg(instagramUrl) : "";
+  const thermalInstagramBlock =
+    instagramUrl && instagramQrSvg
+      ? `<div style="margin-top:6px;text-align:center"><div style="font-size:10px;font-weight:700">Follow us ${escapeHtml(instagramHandle || "on Instagram")}</div><div style="width:52px;height:52px;margin:3px auto 0">${instagramQrSvg}</div></div>`
+      : "";
+  const pageInstagramBlock =
+    instagramUrl && instagramQrSvg
+      ? `<div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-top:8px"><div style="width:56px;height:56px;flex-shrink:0">${instagramQrSvg}</div><div style="text-align:left;font-size:7.5pt"><strong>Follow us on Instagram</strong><br>${escapeHtml(instagramHandle || instagramUrl)}</div></div>`
+      : "";
+
   const isThermal = settings.paper_size === "80mm";
   const pageRule = isThermal ? "size:80mm auto;margin:0" : `size:${settings.paper_size} portrait;margin:6mm`;
   const screenMaxWidth = isThermal ? "72mm" : settings.paper_size === "A5" ? "138mm" : "198mm";
@@ -198,6 +236,7 @@ export function printInvoice({
           <div class="grand"><span>TOTAL</span><span>₹${printedGrandTotal.toFixed(2)}</span></div>
         </div>
         ${settings.footer ? `<div class="footer">${escapeHtml(settings.footer)}</div>` : ""}
+        ${thermalInstagramBlock}
       </main></body></html>`;
 
   const invoice = isThermal
@@ -237,6 +276,7 @@ export function printInvoice({
           <div class="grand"><span>Total</span><strong>₹${printedGrandTotal.toFixed(2)}</strong></div></div>
         ${warrantyTerms}
         ${settings.footer ? `<footer class="footer">${escapeHtml(settings.footer)}</footer>` : ""}
+        ${pageInstagramBlock}
       </main></body></html>`;
 
   printWindow.document.open();

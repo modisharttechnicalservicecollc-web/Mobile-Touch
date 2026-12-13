@@ -50,6 +50,27 @@ function normalizeInvoiceSettings(input, current, allowThemeChange = true) {
   };
 }
 
+const INSTAGRAM_URL_RE = /^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9._/?=&%-]+$/i;
+
+function normalizeInstagramUrl(input) {
+  if (input === null || input === undefined) return null;
+  const trimmed = String(input).trim();
+  if (!trimmed) return null;
+  if (!INSTAGRAM_URL_RE.test(trimmed)) {
+    throw new Error("Instagram link must start with https://instagram.com/ or https://www.instagram.com/");
+  }
+  return trimmed;
+}
+
+function normalizeMonthlyTarget(input) {
+  if (input === null || input === undefined || input === "") return null;
+  const num = Number(input);
+  if (!Number.isFinite(num) || num < 0) {
+    throw new Error("Monthly sales target must be 0 or greater");
+  }
+  return Math.round(num * 100) / 100;
+}
+
 function normalizeSocialMedia(input, current) {
   const existing = current && typeof current === "object" && !Array.isArray(current) ? current : {};
   const incoming = input && typeof input === "object" && !Array.isArray(input) ? input : {};
@@ -90,7 +111,7 @@ router.get("/", authenticate({ roles: ["owner", "admin"] }), async (req, res) =>
   try {
     let branchQuery = supabaseAdmin
       .from("branches")
-      .select("id, branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings, is_active")
+      .select("id, branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings, monthly_sales_target, instagram_url, is_active")
       .eq("is_active", true)
       .order("branch_name");
 
@@ -217,7 +238,7 @@ router.patch(
 
       const { data: previous, error: fetchError } = await supabaseAdmin
         .from("branches")
-        .select("id, branch_code, branch_name, address, phone, gst_number, logo_url, invoice_settings, social_media, is_active")
+        .select("id, branch_code, branch_name, address, phone, gst_number, logo_url, invoice_settings, social_media, monthly_sales_target, instagram_url, is_active")
         .eq("id", branchId)
         .eq("is_active", true)
         .maybeSingle();
@@ -255,6 +276,21 @@ router.patch(
         return sendError(res, { status: 400, message: socialError.message });
       }
 
+      let monthlySalesTarget = previous.monthly_sales_target ?? null;
+      let instagramUrl = previous.instagram_url ?? null;
+      if (req.profile.role === "owner") {
+        try {
+          if (req.validatedBody.monthly_sales_target !== undefined) {
+            monthlySalesTarget = normalizeMonthlyTarget(req.validatedBody.monthly_sales_target);
+          }
+          if (req.validatedBody.instagram_url !== undefined) {
+            instagramUrl = normalizeInstagramUrl(req.validatedBody.instagram_url);
+          }
+        } catch (ownerFieldError) {
+          return sendError(res, { status: 400, message: ownerFieldError.message });
+        }
+      }
+
       const updates = {
         branch_name: branchName,
         address: address || null,
@@ -263,13 +299,15 @@ router.patch(
         logo_url: logoUrl,
         social_media: socialMedia,
         invoice_settings: invoiceSettings,
+        monthly_sales_target: monthlySalesTarget,
+        instagram_url: instagramUrl,
       };
 
       const { data: branch, error: updateError } = await supabaseAdmin
         .from("branches")
         .update(updates)
         .eq("id", branchId)
-        .select("id, branch_code, branch_name, address, phone, gst_number, logo_url, invoice_settings, social_media, is_active")
+        .select("id, branch_code, branch_name, address, phone, gst_number, logo_url, invoice_settings, social_media, monthly_sales_target, instagram_url, is_active")
         .single();
 
       if (updateError) throw updateError;

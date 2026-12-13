@@ -132,11 +132,21 @@ router.get("/catalog", authenticate({ roles: ["owner", "admin", "staff"], allowN
         .from("branch_stock")
         .select("branch_id, product_id, quantity")
         .in("branch_id", branchList.map((branch) => branch.id)),
-      supabaseAdmin
-        .from("branches")
-        .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings")
-        .eq("id", selectedBranchId)
-        .maybeSingle(),
+      (async () => {
+        let br = await supabaseAdmin
+          .from("branches")
+          .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings, instagram_url")
+          .eq("id", selectedBranchId)
+          .maybeSingle();
+        if (br.error && (br.error.code === "42703" || /instagram_url/i.test(br.error.message || ""))) {
+          br = await supabaseAdmin
+            .from("branches")
+            .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings")
+            .eq("id", selectedBranchId)
+            .maybeSingle();
+        }
+        return br;
+      })(),
     ]);
 
     const failed = [productsResult.error, categoriesResult.error, selectedStockResult.error, allStockResult.error, invoiceBranchResult.error].find(Boolean);

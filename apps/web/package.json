@@ -14,12 +14,14 @@
     "@fontsource/inter": "^5.3.2",
     "@supabase/supabase-js": "^2.120.0",
     "lucide-react": "^1.91.0",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.6",
+    "@types/qrcode-generator": "^0.0.16",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",

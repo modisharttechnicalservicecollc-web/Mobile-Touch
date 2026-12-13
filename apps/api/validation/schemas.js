@@ -207,6 +207,8 @@ const updateBranchSettingsSchema = z.object({
   logo_url: z.string().max(1024 * 1024).nullable().optional(),
   social_media: z.record(z.string(), z.any()).optional(),
   invoice_settings: z.record(z.string(), z.any()).optional(),
+  monthly_sales_target: z.union([z.coerce.number().min(0).max(999999999), z.literal(""), z.null()]).optional(),
+  instagram_url: z.string().trim().max(200).nullable().optional(),
 });
 
 // Reset

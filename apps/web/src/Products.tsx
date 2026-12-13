@@ -9,6 +9,7 @@ import {
   Tabs,
 } from "./components/ui/DesignSystem";
 import { useRememberedTab } from "./components/ui/useRememberedTab";
+import { ShinyButton } from "./components/ui/ShinyButton";
 import "./Products.css";
 
 type Branch = {
@@ -434,9 +435,9 @@ export default function Products() {
           <StatusBadge variant="info">{role.toUpperCase()}</StatusBadge>
         }
         primaryAction={
-          <button type="button" className="product-add-btn" onClick={openAddForm}>
+          <ShinyButton type="button" onClick={openAddForm}>
             + Add Product
-          </button>
+          </ShinyButton>
         }
       />
 
@@ -855,9 +856,9 @@ export default function Products() {
                   Clear Filters
                 </button>
               ) : (
-                <button type="button" className="product-add-btn" onClick={openAddForm}>
+                <ShinyButton type="button" onClick={openAddForm}>
                   + Add Product
-                </button>
+                </ShinyButton>
               )
             }
           />

@@ -17,6 +17,7 @@ import {
   playScanBeep,
 } from "./components/billing/barcodeScanner";
 import { useFeedback } from "./components/ui/feedbackContext";
+import { ShinyButton } from "./components/ui/ShinyButton";
 import "./Modules.css";
 import "./Purchases.css";
 
@@ -1074,14 +1075,14 @@ function handleBarcodeScan(value: string) {
           <strong>{money(totalAmount)}</strong>
         </div>
 
-        <button
+        <ShinyButton
           type="button"
-          className="purchase-save"
           onClick={savePurchase}
           disabled={saving || items.length === 0}
+          style={{ width: "100%" }}
         >
           {saving ? "Saving Purchase..." : "Save Purchase & Update Stock"}
-        </button>
+        </ShinyButton>
       </div>
       </>
       )}

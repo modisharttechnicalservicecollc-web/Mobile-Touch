@@ -206,11 +206,21 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
         .order("purchase_date", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(1000),
-      supabaseAdmin
-        .from("branches")
-        .select("id, branch_code, branch_name")
-        .eq("is_active", true)
-        .order("branch_code"),
+      (async () => {
+        let br = await supabaseAdmin
+          .from("branches")
+          .select("id, branch_code, branch_name, monthly_sales_target")
+          .eq("is_active", true)
+          .order("branch_code");
+        if (br.error && (br.error.code === "42703" || /monthly_sales_target/i.test(br.error.message || ""))) {
+          br = await supabaseAdmin
+            .from("branches")
+            .select("id, branch_code, branch_name")
+            .eq("is_active", true)
+            .order("branch_code");
+        }
+        return br;
+      })(),
       (() => {
         let query = supabaseAdmin
           .from("cash_closings")
@@ -331,6 +341,43 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
     );
 
     const tz = getBusinessTimeZone();
+    const currentMonthPrefix = todayDate.slice(0, 7);
+    const thisMonthSales = round2(
+      chartSalesRows
+        .filter((row) => {
+          if (String(row.status || "completed").toLowerCase() !== "completed" || !row.invoice_date) {
+            return false;
+          }
+          const bizDate = formatDateInTimeZone(new Date(row.invoice_date), tz);
+          return bizDate.slice(0, 7) === currentMonthPrefix;
+        })
+        .reduce((sum, row) => sum + Number(row.grand_total || 0), 0)
+    );
+
+    let monthlyTargetAmount = null;
+    if (branchFilter) {
+      const matched = activeBranches.find((b) => b.id === branchFilter);
+      if (matched && matched.monthly_sales_target !== null && matched.monthly_sales_target !== undefined) {
+        monthlyTargetAmount = Number(matched.monthly_sales_target);
+      }
+    } else {
+      const targets = activeBranches
+        .map((b) => b.monthly_sales_target)
+        .filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v)) && Number(v) > 0)
+        .map(Number);
+      if (targets.length > 0) {
+        monthlyTargetAmount = round2(targets.reduce((sum, v) => sum + v, 0));
+      }
+    }
+    const monthlySalesTarget = {
+      target: monthlyTargetAmount,
+      achieved: thisMonthSales,
+      pct:
+        monthlyTargetAmount && monthlyTargetAmount > 0
+          ? Math.min(999, Math.round((thisMonthSales / monthlyTargetAmount) * 100))
+          : null,
+    };
+
     const salesChart = buildSalesChartSeries(chartSalesRows, todayDate, tz);
     const kpiSparklines = buildKpiSparklines(chartSalesRows, todayDate, costByProductBranch, isOwner, tz);
     const topProducts = buildTopSellingProducts(chartSalesRows, todayDate, tz);
@@ -348,6 +395,7 @@ router.get("/", authenticate({ roles: ["owner", "admin", "staff"], allowNative: 
         excludedProfitItemCount: todayProfitInfo.excludedItemCount,
         yesterdayComparison,
         paymentSplit,
+        monthlySalesTarget,
         kpiSparklines,
         topProducts,
         salesVsProfit,

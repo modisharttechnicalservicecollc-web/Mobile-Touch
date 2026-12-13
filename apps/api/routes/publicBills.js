@@ -96,13 +96,25 @@ router.get("/bill/:token", publicBillRateLimit, async (req, res) => {
         )
         .eq("sale_id", tokenRow.sale_id)
         .order("id"),
-      supabaseAdmin
-        .from("branches")
-        .select(
-          "branch_name, branch_code, address, phone, gst_number, logo_url, social_media, invoice_settings"
-        )
-        .eq("id", tokenRow.branch_id)
-        .maybeSingle(),
+      (async () => {
+        let br = await supabaseAdmin
+          .from("branches")
+          .select(
+            "branch_name, branch_code, address, phone, gst_number, logo_url, social_media, invoice_settings, instagram_url"
+          )
+          .eq("id", tokenRow.branch_id)
+          .maybeSingle();
+        if (br.error && (br.error.code === "42703" || /instagram_url/i.test(br.error.message || ""))) {
+          br = await supabaseAdmin
+            .from("branches")
+            .select(
+              "branch_name, branch_code, address, phone, gst_number, logo_url, social_media, invoice_settings"
+            )
+            .eq("id", tokenRow.branch_id)
+            .maybeSingle();
+        }
+        return br;
+      })(),
     ]);
 
     if (saleResult.error) throw saleResult.error;

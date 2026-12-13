@@ -1,5 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { IndianRupee, Receipt, TrendingUp, Wallet } from "lucide-react";
+
+const LazyAreaTrendChart = lazy(() =>
+  import("./components/charts/Charts").then((m) => ({ default: m.AreaTrendChart }))
+);
+const LazyDonutChart = lazy(() =>
+  import("./components/charts/Charts").then((m) => ({ default: m.DonutChart }))
+);
+const LazyRoundedBarChart = lazy(() =>
+  import("./components/charts/Charts").then((m) => ({ default: m.RoundedBarChart }))
+);
+const LazyProgressRing = lazy(() =>
+  import("./components/charts/Charts").then((m) => ({ default: m.ProgressRing }))
+);
 import { apiFetch } from "./lib/api";
 import { TableSkeleton } from "./components/ui/Skeleton";
 import {
@@ -117,6 +130,11 @@ type DashboardData = {
     profitPct: number | null;
   };
   paymentSplit: Record<string, number>;
+  monthlySalesTarget?: {
+    target: number | null;
+    achieved: number;
+    pct: number | null;
+  };
   kpiSparklines: {
     sales: number[];
     bills: number[];
@@ -314,7 +332,7 @@ export default function Dashboard({
         pct: data.yesterdayComparison.salesPct,
         icon: <IndianRupee size={18} strokeWidth={2} />,
         color: "green",
-        sparkColor: "#16a34a",
+        sparkColor: "#22C55E",
         sparkline: data.kpiSparklines.sales || [],
         note: "",
       },
@@ -325,7 +343,7 @@ export default function Dashboard({
         pct: data.yesterdayComparison.billsPct,
         icon: <Receipt size={18} strokeWidth={2} />,
         color: "blue",
-        sparkColor: "#2563eb",
+        sparkColor: "#2563EB",
         sparkline: data.kpiSparklines.bills || [],
         note: "",
       },
@@ -336,7 +354,7 @@ export default function Dashboard({
         pct: data.yesterdayComparison.cashPct,
         icon: <Wallet size={18} strokeWidth={2} />,
         color: "orange",
-        sparkColor: "#d97706",
+        sparkColor: "#F97316",
         sparkline: data.kpiSparklines.cash || [],
         note: "",
       },
@@ -350,7 +368,7 @@ export default function Dashboard({
         pct: data.yesterdayComparison.profitPct,
         icon: <TrendingUp size={18} strokeWidth={2} />,
         color: "purple",
-        sparkColor: "#7c3aed",
+        sparkColor: "#8B5CF6",
         sparkline: data.kpiSparklines.profit || [],
         note:
           data.excludedProfitItemCount > 0
@@ -375,11 +393,6 @@ export default function Dashboard({
   );
 
   const chartSeries = data.salesChart[chartTab] || [];
-  const maxChartSales = Math.max(1, ...chartSeries.map((pt) => pt.sales));
-  const totalSplit = Math.max(
-    1,
-    SALE_PAYMENT_METHODS.reduce((sum, m) => sum + Number(data.paymentSplit[m] || 0), 0)
-  );
 
   return (
     <>
@@ -452,6 +465,37 @@ export default function Dashboard({
         ))}
       </div>
 
+      {!loading && data.monthlySalesTarget && (
+        data.monthlySalesTarget.target && data.monthlySalesTarget.target > 0 ? (
+          <section className="monthly-target-card">
+            <div>
+              <h3>Monthly Sales Target</h3>
+              <p>
+                {money(data.monthlySalesTarget.achieved)} achieved of{" "}
+                {money(data.monthlySalesTarget.target)} this month
+              </p>
+            </div>
+            <Suspense fallback={<div style={{ width: 84, height: 84 }} />}>
+              <LazyProgressRing percent={data.monthlySalesTarget.pct ?? 0} />
+            </Suspense>
+          </section>
+        ) : role === "owner" ? (
+          <section className="monthly-target-card">
+            <div>
+              <h3>Monthly Sales Target</h3>
+              <p>Track how close each branch is to its monthly revenue goal.</p>
+            </div>
+            <button
+              type="button"
+              className="monthly-target-btn"
+              onClick={() => onNavigate("Settings")}
+            >
+              Set a monthly target
+            </button>
+          </section>
+        ) : null
+      )}
+
       <div className="dashboard-two-col">
         <section className="card">
           <div className="card-header">
@@ -476,31 +520,22 @@ export default function Dashboard({
           </div>
 
           {loading ? (
-            <div className="skeleton" style={{ height: "160px" }} />
+            <div className="skeleton" style={{ height: "190px" }} />
           ) : chartSeries.length === 0 ? (
             <div className="empty-state">No sales history for this period yet.</div>
           ) : (
-            <div className="chart-bars">
-              {chartSeries.map((point) => {
-                const isEmpty = point.sales <= 0;
-                const heightPct = isEmpty
-                  ? 0
-                  : Math.max(4, Math.round((point.sales / maxChartSales) * 100));
-                return (
-                  <div
-                    key={point.label}
-                    className="chart-bar-col"
-                    title={`${point.label}: ${money(point.sales)} (${point.bills} bills)`}
-                  >
-                    <div
-                      className={`chart-bar-fill ${isEmpty ? "chart-bar-empty" : ""}`}
-                      style={isEmpty ? undefined : { height: `${heightPct}%` }}
-                    />
-                    <span className="chart-bar-label">{point.label}</span>
-                  </div>
-                );
-              })}
-            </div>
+            <Suspense fallback={<div className="skeleton" style={{ height: "190px" }} />}>
+              <LazyAreaTrendChart
+                labels={chartSeries.map((p) => p.label)}
+                series={[
+                  {
+                    name: "Sales",
+                    color: "#2563EB",
+                    values: chartSeries.map((p) => p.sales),
+                  },
+                ]}
+              />
+            </Suspense>
           )}
         </section>
 
@@ -513,31 +548,52 @@ export default function Dashboard({
           </div>
 
           {loading ? (
-            <div className="skeleton" style={{ height: "140px" }} />
+            <div className="skeleton" style={{ height: "180px" }} />
           ) : (
-            <div>
-              {SALE_PAYMENT_METHODS.map((method) => {
-                const amount = Number(data.paymentSplit[method] || 0);
-                const pct = Math.round((amount / totalSplit) * 100);
-                return (
-                  <div className="payment-split-row" key={method}>
-                    <div className="payment-split-meta">
-                      <span>{PAYMENT_METHOD_LABELS[method]}</span>
-                      <strong>{money(amount)}</strong>
-                    </div>
-                    <div className="payment-split-track">
-                      <div
-                        className="payment-split-fill"
-                        style={{ width: `${amount > 0 ? Math.max(4, pct) : 0}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <Suspense fallback={<div className="skeleton" style={{ height: "180px" }} />}>
+              <LazyDonutChart
+                centerLabel="Today"
+                centerValue={money(
+                  SALE_PAYMENT_METHODS.reduce(
+                    (sum, m) => sum + Number(data.paymentSplit[m] || 0),
+                    0
+                  )
+                )}
+                segments={[
+                  { label: PAYMENT_METHOD_LABELS.cash, value: Number(data.paymentSplit.cash || 0), color: "#22C55E" },
+                  { label: PAYMENT_METHOD_LABELS.upi, value: Number(data.paymentSplit.upi || 0), color: "#2563EB" },
+                  { label: PAYMENT_METHOD_LABELS.card, value: Number(data.paymentSplit.card || 0), color: "#F97316" },
+                  { label: PAYMENT_METHOD_LABELS.other, value: Number(data.paymentSplit.other || 0), color: "#8B5CF6" },
+                ]}
+              />
+            </Suspense>
           )}
         </section>
       </div>
+
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h2>Bills per Day</h2>
+            <p>Last 14 days</p>
+          </div>
+        </div>
+        {loading ? (
+          <div className="skeleton" style={{ height: "180px" }} />
+        ) : data.salesChart.daily.length === 0 ? (
+          <div className="empty-state">No bills recorded in the last 14 days.</div>
+        ) : (
+          <Suspense fallback={<div className="skeleton" style={{ height: "180px" }} />}>
+            <LazyRoundedBarChart
+              color="#2563EB"
+              data={data.salesChart.daily.slice(-14).map((d) => ({
+                label: d.label,
+                value: d.bills,
+              }))}
+            />
+          </Suspense>
+        )}
+      </section>
 
       {role === "owner" && (
         <section className="card" style={{ marginBottom: "18px" }}>

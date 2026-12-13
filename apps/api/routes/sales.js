@@ -110,11 +110,21 @@ router.get("/:saleId/invoice", authenticate({ roles: ["owner", "admin", "staff"]
         .select("id, product_id, quantity, selling_price, warranty_enabled, serial_number, serial_numbers, line_total, products(product_name, product_code, photo_path, compatible_models)")
         .eq("sale_id", sale.id)
         .order("id"),
-      supabaseAdmin
-        .from("branches")
-        .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings")
-        .eq("id", sale.branch_id)
-        .maybeSingle(),
+      (async () => {
+        let br = await supabaseAdmin
+          .from("branches")
+          .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings, instagram_url")
+          .eq("id", sale.branch_id)
+          .maybeSingle();
+        if (br.error && (br.error.code === "42703" || /instagram_url/i.test(br.error.message || ""))) {
+          br = await supabaseAdmin
+            .from("branches")
+            .select("branch_code, branch_name, address, phone, gst_number, logo_url, social_media, invoice_settings")
+            .eq("id", sale.branch_id)
+            .maybeSingle();
+        }
+        return br;
+      })(),
       sale.created_by
         ? supabaseAdmin.from("profiles").select("full_name").eq("id", sale.created_by).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
@@ -418,11 +428,24 @@ router.post(
         });
       }
 
-      const { data: branch, error: branchError } = await supabaseAdmin
+      let branchResult = await supabaseAdmin
         .from("branches")
-        .select("branch_name")
+        .select("branch_name, instagram_url")
         .eq("id", sale.branch_id)
         .maybeSingle();
+
+      if (
+        branchResult.error &&
+        (branchResult.error.code === "42703" || /instagram_url/i.test(branchResult.error.message || ""))
+      ) {
+        branchResult = await supabaseAdmin
+          .from("branches")
+          .select("branch_name")
+          .eq("id", sale.branch_id)
+          .maybeSingle();
+      }
+
+      const { data: branch, error: branchError } = branchResult;
 
       if (branchError) throw branchError;
 
@@ -478,6 +501,7 @@ router.post(
           customer_mobile: sale.customer_mobile || "",
           grand_total: Number(sale.grand_total || 0),
           shop_name: branch?.branch_name || "Mobile Touch",
+          instagram_url: branch?.instagram_url || null,
         },
       });
     } catch (error) {

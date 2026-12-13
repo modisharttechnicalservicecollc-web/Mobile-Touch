@@ -44,6 +44,7 @@ export type InvoiceBranch = {
   phone: string | null;
   gst_number: string | null;
   logo_url: string | null;
+  instagram_url?: string | null;
   social_media: Record<string, unknown> | null;
   invoice_settings: InvoicePrintSettings | null;
 };

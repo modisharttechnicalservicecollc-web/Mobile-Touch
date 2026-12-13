@@ -5,6 +5,7 @@ function computeBusinessReport({
   salesRows = [],
   expenseRows = [],
   costByProductBranch = new Map(),
+  productCategoryMap = new Map(),
   timeZone = getBusinessTimeZone(),
 }) {
   const completedSales = salesRows.filter(
@@ -30,6 +31,7 @@ function computeBusinessReport({
       label: bizDate.slice(5),
       sales: 0,
       bills: 0,
+      expenses: 0,
       rows: [],
     };
     bucket.sales = round2(bucket.sales + Number(sale.grand_total || 0));
@@ -38,13 +40,29 @@ function computeBusinessReport({
     dayMap.set(bizDate, bucket);
   }
 
+  for (const exp of expenseRows) {
+    const bizDate = exp.expense_date ? String(exp.expense_date).slice(0, 10) : "";
+    if (!bizDate) continue;
+    const bucket = dayMap.get(bizDate) || {
+      date: bizDate,
+      label: bizDate.slice(5),
+      sales: 0,
+      bills: 0,
+      expenses: 0,
+      rows: [],
+    };
+    bucket.expenses = round2(bucket.expenses + Number(exp.amount || 0));
+    dayMap.set(bizDate, bucket);
+  }
+
   const dailySeries = Array.from(dayMap.values())
     .sort((a, b) => a.date.localeCompare(b.date))
-    .map(({ date, label, sales, bills, rows }) => ({
+    .map(({ date, label, sales, bills, expenses, rows }) => ({
       date,
       label,
       sales,
       bills,
+      expenses,
       profit: computeGrossProfit(rows, costByProductBranch).profit,
     }));
 
@@ -69,6 +87,8 @@ function computeBusinessReport({
   );
 
   const productMap = new Map();
+  const prodCatMap = new Map();
+  const brandMap = new Map();
   for (const sale of completedSales) {
     for (const item of sale.sale_items || []) {
       const pid = item.product_id;
@@ -85,11 +105,31 @@ function computeBusinessReport({
       existing.quantity += qty;
       existing.amount = round2(existing.amount + amount);
       productMap.set(pid, existing);
+
+      const catName =
+        (item.products?.category_id && productCategoryMap.get(item.products.category_id)) ||
+        "Uncategorized";
+      const catEntry = prodCatMap.get(catName) || { category_name: catName, quantity: 0, amount: 0 };
+      catEntry.quantity += qty;
+      catEntry.amount = round2(catEntry.amount + amount);
+      prodCatMap.set(catName, catEntry);
+
+      const brandName = (item.products?.brand || "").trim() || "Other / Generic";
+      const brandEntry = brandMap.get(brandName) || { brand: brandName, quantity: 0, amount: 0 };
+      brandEntry.quantity += qty;
+      brandEntry.amount = round2(brandEntry.amount + amount);
+      brandMap.set(brandName, brandEntry);
     }
   }
   const topProducts = Array.from(productMap.values())
     .sort((a, b) => b.quantity - a.quantity || b.amount - a.amount)
     .slice(0, 15);
+  const topCategories = Array.from(prodCatMap.values())
+    .sort((a, b) => b.amount - a.amount || b.quantity - a.quantity)
+    .slice(0, 8);
+  const topBrands = Array.from(brandMap.values())
+    .sort((a, b) => b.amount - a.amount || b.quantity - a.quantity)
+    .slice(0, 8);
 
   return {
     summary: {
@@ -102,6 +142,8 @@ function computeBusinessReport({
     dailySeries,
     expensesByCategory,
     topProducts,
+    topCategories,
+    topBrands,
   };
 }
 

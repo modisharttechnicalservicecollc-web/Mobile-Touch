@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { BarChart3, IndianRupee, Receipt, RefreshCw, Smartphone, TrendingUp, Wallet } from "lucide-react";
+
+const LazyAreaTrendChart = lazy(() =>
+  import("./components/charts/Charts").then((m) => ({ default: m.AreaTrendChart }))
+);
+const LazyRoundedBarChart = lazy(() =>
+  import("./components/charts/Charts").then((m) => ({ default: m.RoundedBarChart }))
+);
+const LazyProfitMarginGauge = lazy(() =>
+  import("./components/charts/Charts").then((m) => ({ default: m.ProfitMarginGauge }))
+);
 import { apiFetch } from "./lib/api";
 import { downloadXlsxWorkbook, type XlsxSheet } from "./accountingExport";
 import { CardSkeleton, TableSkeleton } from "./components/ui/Skeleton";
@@ -30,6 +40,7 @@ type ReportResponse = {
     label: string;
     sales: number;
     bills: number;
+    expenses?: number;
     profit?: number;
   }>;
   expensesByCategory: Array<{
@@ -41,6 +52,16 @@ type ReportResponse = {
     product_id: string;
     product_name: string;
     product_code: string;
+    quantity: number;
+    amount: number;
+  }>;
+  topCategories?: Array<{
+    category_name: string;
+    quantity: number;
+    amount: number;
+  }>;
+  topBrands?: Array<{
+    brand: string;
     quantity: number;
     amount: number;
   }>;
@@ -166,7 +187,6 @@ export default function Reports({ role = "admin" }: { role?: string }) {
     1,
     ...(data?.dailySeries || []).flatMap((d) => [d.sales, Math.max(0, d.profit || 0)])
   );
-  const maxBills = Math.max(1, ...(data?.dailySeries || []).map((d) => d.bills));
   const maxExpense = Math.max(1, ...(data?.expensesByCategory || []).map((c) => c.amount));
 
   return (
@@ -339,71 +359,117 @@ export default function Reports({ role = "admin" }: { role?: string }) {
           />
 
           {effectiveTab === "sales" && (
-            <div className="dashboard-two-col">
-              <section className="card">
+            <>
+              <section className="card" style={{ marginBottom: "16px" }}>
                 <div className="card-header">
                   <div>
-                    <h2>Bills Count</h2>
-                    <p>Completed bills per day</p>
+                    <h2>Sales vs Expenses</h2>
+                    <p>Overlapping daily trend in ₹</p>
+                  </div>
+                  <div className="svp-legend">
+                    <span><i className="svp-dot" style={{ background: "#8B5CF6" }} />Sales</span>
+                    <span><i className="svp-dot" style={{ background: "#FDBA74" }} />Expenses</span>
                   </div>
                 </div>
                 {data.dailySeries.length === 0 ? (
-                  <EmptyState icon={<Receipt size={28} strokeWidth={1.8} />} message="No bills recorded for this range." />
+                  <EmptyState icon={<IndianRupee size={28} strokeWidth={1.8} />} message="No sales or expenses recorded for this range." />
                 ) : (
-                  <div className="chart-bars">
-                    {data.dailySeries.slice(-14).map((d) => {
-                      const isEmpty = d.bills <= 0;
-                      return (
-                        <div key={d.date} className="chart-bar-col" title={`${d.date}: ${d.bills} bills`}>
-                          <div
-                            className={`chart-bar-fill ${isEmpty ? "chart-bar-empty" : ""}`}
-                            style={isEmpty ? undefined : { height: `${Math.max(4, Math.round((d.bills / maxBills) * 100))}%` }}
-                          />
-                          <span className="chart-bar-label">{d.label}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <Suspense fallback={<div className="skeleton" style={{ height: "200px" }} />}>
+                    <LazyAreaTrendChart
+                      labels={data.dailySeries.slice(-21).map((d) => d.label)}
+                      series={[
+                        {
+                          name: "Sales",
+                          color: "#8B5CF6",
+                          values: data.dailySeries.slice(-21).map((d) => d.sales),
+                        },
+                        {
+                          name: "Expenses",
+                          color: "#FDBA74",
+                          values: data.dailySeries.slice(-21).map((d) => d.expenses || 0),
+                        },
+                      ]}
+                    />
+                  </Suspense>
                 )}
               </section>
 
-              <section className="card">
-                <div className="card-header">
-                  <div>
-                    <h2>Daily Sales</h2>
-                    <p>Revenue in ₹</p>
+              <div className="dashboard-two-col">
+                <section className="card">
+                  <div className="card-header">
+                    <div>
+                      <h2>Bills Count</h2>
+                      <p>Completed bills per day</p>
+                    </div>
                   </div>
-                </div>
-                {data.dailySeries.length === 0 ? (
-                  <EmptyState icon={<IndianRupee size={28} strokeWidth={1.8} />} message="No sales recorded for this range." />
-                ) : (
-                  <div style={{ overflowX: "auto" }}>
-                    <table className="mobile-stack-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
-                      <thead>
-                        <tr style={{ background: "var(--bg-muted)", textAlign: "left" }}>
-                          <th style={{ padding: "10px" }}>Date</th>
-                          <th style={{ padding: "10px" }}>Bills</th>
-                          <th style={{ padding: "10px" }}>Sales</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {data.dailySeries.map((d) => (
-                          <tr key={d.date} style={{ borderTop: "1px solid var(--border-color)" }}>
-                            <td data-label="Date" style={{ padding: "10px" }}>{d.date}</td>
-                            <td data-label="Bills" style={{ padding: "10px" }}>{d.bills}</td>
-                            <td data-label="Sales" style={{ padding: "10px", fontWeight: 700 }}>{money(d.sales)}</td>
+                  {data.dailySeries.length === 0 ? (
+                    <EmptyState icon={<Receipt size={28} strokeWidth={1.8} />} message="No bills recorded for this range." />
+                  ) : (
+                    <Suspense fallback={<div className="skeleton" style={{ height: "180px" }} />}>
+                      <LazyRoundedBarChart
+                        color="#2563EB"
+                        data={data.dailySeries.slice(-14).map((d) => ({
+                          label: d.label,
+                          value: d.bills,
+                        }))}
+                      />
+                    </Suspense>
+                  )}
+                </section>
+
+                <section className="card">
+                  <div className="card-header">
+                    <div>
+                      <h2>Daily Sales</h2>
+                      <p>Revenue in ₹</p>
+                    </div>
+                  </div>
+                  {data.dailySeries.length === 0 ? (
+                    <EmptyState icon={<IndianRupee size={28} strokeWidth={1.8} />} message="No sales recorded for this range." />
+                  ) : (
+                    <div style={{ overflowX: "auto" }}>
+                      <table className="mobile-stack-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+                        <thead>
+                          <tr style={{ background: "var(--bg-muted)", textAlign: "left" }}>
+                            <th style={{ padding: "10px" }}>Date</th>
+                            <th style={{ padding: "10px" }}>Bills</th>
+                            <th style={{ padding: "10px" }}>Sales</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-            </div>
+                        </thead>
+                        <tbody>
+                          {data.dailySeries.map((d) => (
+                            <tr key={d.date} style={{ borderTop: "1px solid var(--border-color)" }}>
+                              <td data-label="Date" style={{ padding: "10px" }}>{d.date}</td>
+                              <td data-label="Bills" style={{ padding: "10px" }}>{d.bills}</td>
+                              <td data-label="Sales" style={{ padding: "10px", fontWeight: 700 }}>{money(d.sales)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              </div>
+            </>
           )}
 
           {isOwner && effectiveTab === "profit" && (
-            <div className="dashboard-two-col">
+            <>
+              <section className="card" style={{ marginBottom: "16px" }}>
+                <div className="card-header">
+                  <div>
+                    <h2>Profit Margin</h2>
+                    <p>Gross profit as % of completed sales (Owner only)</p>
+                  </div>
+                </div>
+                <Suspense fallback={<div className="skeleton" style={{ height: "110px" }} />}>
+                  <LazyProfitMarginGauge
+                    grossProfit={data.summary.grossProfit ?? 0}
+                    totalSales={data.summary.totalSales}
+                  />
+                </Suspense>
+              </section>
+              <div className="dashboard-two-col">
               <section className="card">
                 <div className="card-header">
                   <div>
@@ -469,6 +535,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
                 )}
               </section>
             </div>
+            </>
           )}
 
           {effectiveTab === "expenses" && (
@@ -503,7 +570,82 @@ export default function Reports({ role = "admin" }: { role?: string }) {
           )}
 
           {effectiveTab === "products" && (
-            <section className="card">
+            <>
+              <div className="dashboard-two-col" style={{ marginBottom: "16px" }}>
+                <section className="card">
+                  <div className="card-header">
+                    <div>
+                      <h2>Top Categories</h2>
+                      <p>Sales share by category</p>
+                    </div>
+                  </div>
+                  {(data.topCategories || []).length === 0 ? (
+                    <EmptyState icon={<Smartphone size={28} strokeWidth={1.8} />} message="No category sales in this date range." />
+                  ) : (
+                    <div className="split-list">
+                      {(data.topCategories || []).map((cat, idx) => {
+                        const maxCat = Math.max(1, ...(data.topCategories || []).map((c) => c.amount));
+                        const colors = ["#2563EB", "#22C55E", "#F97316", "#8B5CF6", "#FDBA74", "#94A3B8"];
+                        return (
+                          <div className="split-row" key={cat.category_name}>
+                            <div className="split-row-top">
+                              <span>{cat.category_name} ({cat.quantity})</span>
+                              <strong>{money(cat.amount)}</strong>
+                            </div>
+                            <div className="split-track" style={{ height: "6px" }}>
+                              <div
+                                className="split-fill"
+                                style={{
+                                  width: `${Math.round((cat.amount / maxCat) * 100)}%`,
+                                  background: colors[idx % colors.length],
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                <section className="card">
+                  <div className="card-header">
+                    <div>
+                      <h2>Top Brands</h2>
+                      <p>Sales share by brand</p>
+                    </div>
+                  </div>
+                  {(data.topBrands || []).length === 0 ? (
+                    <EmptyState icon={<Smartphone size={28} strokeWidth={1.8} />} message="No brand sales in this date range." />
+                  ) : (
+                    <div className="split-list">
+                      {(data.topBrands || []).map((b, idx) => {
+                        const maxBrand = Math.max(1, ...(data.topBrands || []).map((x) => x.amount));
+                        const colors = ["#8B5CF6", "#2563EB", "#22C55E", "#F97316", "#FDBA74", "#94A3B8"];
+                        return (
+                          <div className="split-row" key={b.brand}>
+                            <div className="split-row-top">
+                              <span>{b.brand} ({b.quantity})</span>
+                              <strong>{money(b.amount)}</strong>
+                            </div>
+                            <div className="split-track" style={{ height: "6px" }}>
+                              <div
+                                className="split-fill"
+                                style={{
+                                  width: `${Math.round((b.amount / maxBrand) * 100)}%`,
+                                  background: colors[idx % colors.length],
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </div>
+
+              <section className="card">
               <div className="card-header">
                 <div>
                   <h2>Top Selling Products</h2>
@@ -539,6 +681,7 @@ export default function Reports({ role = "admin" }: { role?: string }) {
                 </div>
               )}
             </section>
+            </>
           )}
         </>
       )}

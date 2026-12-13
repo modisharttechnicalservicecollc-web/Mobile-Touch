@@ -34,6 +34,7 @@ import {
 } from "./components/billing/billingMath";
 import { BillingCart } from "./components/billing/BillingCart";
 import { BillingTotals } from "./components/billing/BillingTotals";
+import { ShinyButton } from "./components/ui/ShinyButton";
 import { CustomerLookupCard } from "./components/billing/CustomerLookupCard";
 import { ProductSelectorPanel } from "./components/billing/ProductSelectorPanel";
 import type {
@@ -1209,9 +1210,8 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
             </small>
             <strong>{moneyInr(finalTotal)}</strong>
           </div>
-          <button
+          <ShinyButton
             type="button"
-            className="add-button"
             style={{ width: "auto", minWidth: "150px" }}
             disabled={
               productsLoading ||
@@ -1222,7 +1222,7 @@ export default function Billing({ userId = "default" }: { userId?: string }) {
             onClick={() => void saveAndPrintBill()}
           >
             {savingBill ? "Saving..." : "Save & Print"}
-          </button>
+          </ShinyButton>
         </div>
       )}
     </div>

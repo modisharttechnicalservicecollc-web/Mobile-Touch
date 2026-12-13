@@ -9,6 +9,7 @@ export type ShareSaleResponse = {
   customer_mobile: string;
   grand_total: number;
   shop_name: string;
+  instagram_url?: string | null;
 };
 
 export async function shareSaleOnWhatsApp(saleId: string): Promise<ShareSaleResponse> {
@@ -26,6 +27,7 @@ export async function shareSaleOnWhatsApp(saleId: string): Promise<ShareSaleResp
     grandTotal: result.grand_total,
     shareUrl: resolvedUrl,
     customerMobile: result.customer_mobile,
+    instagramUrl: result.instagram_url,
   });
 
   window.open(waUrl, "_blank", "noopener,noreferrer");

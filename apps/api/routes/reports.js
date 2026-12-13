@@ -118,12 +118,12 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
     const fromIso = getBusinessDayBounds(fromDate).fromIso;
     const toIso = getBusinessDayBounds(toDate).toIso;
 
-    const [salesRes, expensesRes, expenseCategoriesRes, purchasesRes, branchesRes] = await Promise.all([
+    const [salesRes, expensesRes, expenseCategoriesRes, productCategoriesRes, purchasesRes, branchesRes] = await Promise.all([
       (() => {
         let q = supabaseAdmin
           .from("sales")
           .select(
-            "id, branch_id, subtotal, discount_amount, grand_total, status, invoice_date, sale_items(product_id, quantity, selling_price, line_total, products(product_name, product_code))"
+            "id, branch_id, subtotal, discount_amount, grand_total, status, invoice_date, sale_items(product_id, quantity, selling_price, line_total, products(product_name, product_code, brand, category_id))"
           )
           .eq("status", "completed")
           .gte("invoice_date", fromIso)
@@ -146,6 +146,9 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
       supabaseAdmin
         .from("expense_categories")
         .select("id, category_name"),
+      supabaseAdmin
+        .from("categories")
+        .select("id, category_name"),
       profile.role === "owner"
         ? supabaseAdmin
             .from("purchases")
@@ -165,10 +168,15 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
       salesRes.error,
       expensesRes.error,
       expenseCategoriesRes.error,
+      productCategoriesRes.error,
       purchasesRes.error,
       branchesRes.error,
     ].find(Boolean);
     if (failed) throw failed;
+
+    const productCategoryMap = new Map(
+      (productCategoriesRes.data || []).map((c) => [c.id, c.category_name])
+    );
 
     const expenseCategoryNameMap = new Map(
       (expenseCategoriesRes.data || []).map((c) => [c.id, c.category_name])
@@ -205,6 +213,7 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
       salesRows: salesRes.data || [],
       expenseRows: enrichedExpenses,
       costByProductBranch,
+      productCategoryMap,
       timeZone: getBusinessTimeZone(),
     });
 
@@ -217,14 +226,17 @@ router.get("/overview", authenticate({ roles: ["owner", "admin"] }), async (req,
             totalBills: report.summary.totalBills,
             totalExpenses: report.summary.totalExpenses,
           },
-          dailySeries: report.dailySeries.map(({ date, label, sales, bills }) => ({
+          dailySeries: report.dailySeries.map(({ date, label, sales, bills, expenses }) => ({
             date,
             label,
             sales,
             bills,
+            expenses,
           })),
           expensesByCategory: report.expensesByCategory,
           topProducts: report.topProducts,
+          topCategories: report.topCategories,
+          topBrands: report.topBrands,
         };
 
     return sendSuccess(res, {

@@ -15,12 +15,14 @@ export function buildWhatsAppShareUrl({
   grandTotal,
   shareUrl,
   customerMobile,
+  instagramUrl,
 }: {
   shopName: string;
   invoiceNumber: string;
   grandTotal: number;
   shareUrl: string;
   customerMobile?: string | null;
+  instagramUrl?: string | null;
 }): string {
   const formattedTotal = new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -34,6 +36,11 @@ export function buildWhatsAppShareUrl({
     `Total: ${formattedTotal}`,
     `View your bill: ${shareUrl}`,
   ];
+
+  const trimmedIg = typeof instagramUrl === "string" ? instagramUrl.trim() : "";
+  if (trimmedIg) {
+    lines.push(`Follow us on Instagram: ${trimmedIg}`);
+  }
 
   const phone = normalizeWhatsAppPhone(customerMobile);
   const query = `text=${encodeURIComponent(lines.join("\n"))}`;

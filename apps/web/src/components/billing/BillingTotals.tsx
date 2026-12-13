@@ -3,6 +3,7 @@ import {
   SALE_PAYMENT_METHODS,
   type SalePaymentMethod,
 } from "../../constants/paymentMethods";
+import { ShinyButton } from "../ui/ShinyButton";
 
 const moneyInr = (value: number) =>
   new Intl.NumberFormat("en-IN", {
@@ -165,13 +166,13 @@ export function BillingTotals({
           </select>
         </div>
 
-        <button
-          className="add-button"
+        <ShinyButton
           onClick={onSaveAndPrint}
           disabled={!canSaveBill}
+          style={{ width: "100%" }}
         >
           {savingBill ? "Saving Bill..." : "Save & Print Invoice"}
-        </button>
+        </ShinyButton>
       </div>
     </>
   );

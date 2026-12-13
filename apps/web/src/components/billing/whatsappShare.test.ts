@@ -22,5 +22,20 @@ describe("whatsappShare helpers", () => {
     assert.match(decoded, /Mobile Touch/);
     assert.match(decoded, /MT-0042/);
     assert.match(decoded, /https:\/\/example\.com\/bill\/abc/);
+    assert.doesNotMatch(decoded, /Follow us on Instagram/);
+
+    const urlWithIg = buildWhatsAppShareUrl({
+      shopName: "Mobile Touch",
+      invoiceNumber: "MT-0042",
+      grandTotal: 1180,
+      shareUrl: "https://example.com/bill/abc",
+      customerMobile: "9876543210",
+      instagramUrl: "https://www.instagram.com/mobiletouch",
+    });
+    const decodedIg = decodeURIComponent(urlWithIg.split("text=")[1]);
+    const billPos = decodedIg.indexOf("https://example.com/bill/abc");
+    const igPos = decodedIg.indexOf("https://www.instagram.com/mobiletouch");
+    assert.ok(billPos > -1 && igPos > billPos);
+    assert.match(decodedIg, /Follow us on Instagram: https:\/\/www\.instagram\.com\/mobiletouch/);
   });
 });

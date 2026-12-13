@@ -289,7 +289,7 @@ test("GET /api/branding returns only shop_name, logo_url, theme_color; GET /api/
     const brandRes = await fetch(`http://127.0.0.1:${port}/api/branding`);
     const brandJson = await brandRes.json();
     assert.equal(brandRes.status, 200);
-    assert.deepEqual(Object.keys(brandJson.data).sort(), ["logo_url", "shop_name", "theme_color"]);
+    assert.deepEqual(Object.keys(brandJson.data).sort(), ["instagram_url", "logo_url", "shop_name", "theme_color"]);
     assert.equal(brandJson.data.shop_name, "Galaxy Mobile");
     assert.equal(brandJson.data.theme_color, "#1e40af");
 
