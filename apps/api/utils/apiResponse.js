@@ -8,7 +8,10 @@ function sendSuccess(res, { status = 200, message = "OK", data = null } = {}) {
 
 function sendError(res, { status = 500, message = "Internal server error.", data = null, logLabel, error } = {}) {
   if (error || logLabel) {
-    console.error(logLabel || "API Error:", error?.message || error || message);
+    const detail = error?.code
+      ? `[${error.code}] ${error.message || message}`
+      : error?.message || (typeof error === "string" ? error : message);
+    console.error(logLabel || "API Error:", detail);
   }
   return res.status(status).json({
     success: false,

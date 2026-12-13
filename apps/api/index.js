@@ -39,12 +39,20 @@ const PORT = process.env.PORT || 5000;
 const WEB_DIST = path.join(__dirname, "..", "web", "dist");
 const SERVE_WEB = process.env.SERVE_WEB === "true";
 
-// Browser access is limited to configured app origins (and same-origin requests).
+// Browser access is limited strictly to configured origins.
 // Non-browser clients without an Origin header (for example, health checks) are still accepted.
+const rawCorsOrigins = (process.env.CORS_ORIGINS || "").trim();
+if (process.env.NODE_ENV === "production" && !rawCorsOrigins) {
+  console.error(
+    "FATAL: CORS_ORIGINS environment variable must be set in production."
+  );
+  process.exit(1);
+}
+
 const defaultDevelopmentOrigins = "http://localhost:5173,http://127.0.0.1:5173";
 const allowedOrigins = new Set(
   [
-    ...(process.env.CORS_ORIGINS || (process.env.NODE_ENV === "production" ? "" : defaultDevelopmentOrigins)).split(","),
+    ...(rawCorsOrigins || defaultDevelopmentOrigins).split(","),
     process.env.APP_PUBLIC_URL || "",
     process.env.RENDER_EXTERNAL_URL || "",
   ]
@@ -52,9 +60,52 @@ const allowedOrigins = new Set(
     .filter(Boolean)
 );
 
-// CSP is disabled here because SERVE_WEB=true serves the React app that connects
-// to configurable Supabase/API origins and opens a print-invoice popup window.
-app.use(helmet({ contentSecurityPolicy: false }));
+let supabaseOrigin = "";
+let supabaseWsOrigin = "";
+try {
+  const rawSupabaseUrl = (
+    process.env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    ""
+  ).trim();
+  if (rawSupabaseUrl) {
+    const parsed = new URL(rawSupabaseUrl);
+    supabaseOrigin = parsed.origin;
+    supabaseWsOrigin = `${parsed.protocol === "https:" ? "wss:" : "ws:"}//${parsed.host}`;
+  }
+} catch {
+  // Ignore invalid URL
+}
+
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: [
+          "'self'",
+          "data:",
+          "blob:",
+          ...(supabaseOrigin ? [supabaseOrigin] : []),
+        ],
+        fontSrc: ["'self'", "data:"],
+        connectSrc: [
+          "'self'",
+          ...(supabaseOrigin ? [supabaseOrigin] : []),
+          ...(supabaseWsOrigin ? [supabaseWsOrigin] : []),
+        ],
+        workerSrc: ["'self'"],
+        manifestSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    frameguard: { action: "deny" },
+  })
+);
 
 // Prevent search indexing and referrer leakage on public shared bill routes
 app.use(["/bill", "/api/public"], (req, res, next) => {
@@ -66,9 +117,7 @@ app.use(["/bill", "/api/public"], (req, res, next) => {
 app.use(
   cors((req, callback) => {
     const origin = req.header("Origin");
-    const host = req.get("host");
-    const requestOrigin = host ? `${req.protocol}://${host}` : "";
-    if (!origin || allowedOrigins.has(origin) || (requestOrigin && origin === requestOrigin)) {
+    if (!origin || allowedOrigins.has(origin)) {
       return callback(null, { origin: true });
     }
     return callback(new Error("Origin is not allowed by CORS."));

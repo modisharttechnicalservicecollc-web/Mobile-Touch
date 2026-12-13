@@ -146,7 +146,7 @@ router.post("/request", resetRateLimiter, async (req, res) => {
       data: { notified: true },
     });
   } catch (error) {
-    console.error("Password reset request error:", error);
+    console.error("Password reset request error:", error?.code ? `[${error.code}] ${error.message}` : error?.message);
     return sendSuccess(res, {
       message: GENERIC_RESET_MESSAGE,
       data: { notified: true },

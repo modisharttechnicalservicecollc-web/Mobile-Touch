@@ -256,7 +256,7 @@ router.post(
         },
       });
     } catch (error) {
-      console.error("Create user error:", error);
+      console.error("Create user error:", error?.code ? `[${error.code}] ${error.message}` : error?.message);
 
       if (createdAuthUserId) {
         const authUserIdToRollback = createdAuthUserId;

@@ -416,7 +416,7 @@ router.post("/", authenticate({ roles: ["owner", "admin"], allowNative: true }),
         .eq("id", product.id);
 
       if (rollbackError) {
-        console.error("Product rollback error:", rollbackError);
+        console.error("Product rollback error:", rollbackError?.code ? `[${rollbackError.code}] ${rollbackError.message}` : rollbackError?.message);
       }
 
       throw stockError;
@@ -424,7 +424,7 @@ router.post("/", authenticate({ roles: ["owner", "admin"], allowNative: true }),
 
     return sendSuccess(res, { status: 201, message: "Product created successfully", data: { product } });
   } catch (error) {
-    console.error("Products POST error:", error);
+    console.error("Products POST error:", error?.code ? `[${error.code}] ${error.message}` : error?.message);
 
     if (error.code === "23505") {
       return sendError(res, { status: 409, message: "Product code or barcode already exists" });
@@ -595,7 +595,7 @@ if (
 
     return sendSuccess(res, { message: "Product updated successfully", data: { product } });
   } catch (error) {
-    console.error("Products PATCH error:", error);
+    console.error("Products PATCH error:", error?.code ? `[${error.code}] ${error.message}` : error?.message);
 
     if (error.code === "23505") {
       return sendError(res, { status: 409, message: "Product code or barcode already exists" });
@@ -686,7 +686,7 @@ router.post("/categories", authenticate({ roles: ["owner", "admin"], allowNative
 
     return sendSuccess(res, { status: 201, message: "Category created successfully", data: { category } });
   } catch (error) {
-    console.error("Category POST error:", error);
+    console.error("Category POST error:", error?.code ? `[${error.code}] ${error.message}` : error?.message);
 
     if (error.code === "23505") {
       return sendError(res, { status: 409, message: "This category already exists" });
@@ -784,7 +784,7 @@ router.patch("/categories/:id", authenticate({ roles: ["owner", "admin"], allowN
 
     return sendSuccess(res, { message: "Category updated successfully", data: { category } });
   } catch (error) {
-    console.error("Category PATCH error:", error);
+    console.error("Category PATCH error:", error?.code ? `[${error.code}] ${error.message}` : error?.message);
 
     if (error.code === "23505") {
       return sendError(res, { status: 409, message: "This category name already exists" });
@@ -866,7 +866,7 @@ router.post(
         data: { photo_path: newPath, photo_url: photoUrl },
       });
     } catch (error) {
-      console.error("Product photo POST error:", error);
+      console.error("Product photo POST error:", error?.code ? `[${error.code}] ${error.message}` : error?.message);
       return sendError(res, { status: 500, message: "Unable to upload product photo." });
     }
   }
@@ -900,7 +900,7 @@ router.delete("/:id/photo", authenticate({ roles: ["owner", "admin"] }), async (
 
     return sendSuccess(res, { message: "Product photo removed.", data: { photo_path: null, photo_url: null } });
   } catch (error) {
-    console.error("Product photo DELETE error:", error);
+    console.error("Product photo DELETE error:", error?.code ? `[${error.code}] ${error.message}` : error?.message);
     return sendError(res, { status: 500, message: "Unable to remove product photo." });
   }
 });
@@ -982,7 +982,7 @@ router.post(
         data: { updated_count: updatedCount },
       });
     } catch (error) {
-      console.error("Bulk GST update error:", error);
+      console.error("Bulk GST update error:", error?.code ? `[${error.code}] ${error.message}` : error?.message);
       return sendError(res, { status: 500, message: "Unable to bulk update product GST settings." });
     }
   }

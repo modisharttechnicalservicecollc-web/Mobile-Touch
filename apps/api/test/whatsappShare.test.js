@@ -282,7 +282,14 @@ test("GET /api/public/bill/:token falls back cleanly if sales.gst_rate column is
         async maybeSingle() {
           if (table === "invoice_share_tokens") {
             return {
-              data: { id: "t1", sale_id: SALE_ID, branch_id: BRANCH_A, expires_at: "2099-01-01T00:00:00.000Z", revoked_at: null },
+              data: {
+                id: "t1",
+                token_hash: tokenHash,
+                sale_id: SALE_ID,
+                branch_id: BRANCH_A,
+                expires_at: "2099-01-01T00:00:00.000Z",
+                revoked_at: null,
+              },
               error: null,
             };
           }
@@ -337,4 +344,42 @@ test("GET /api/public/bill/:token falls back cleanly if sales.gst_rate column is
   assert.equal(res.status, 200);
   assert.equal(res.json.data.sale.invoice_number, "MT-0005");
   assert.equal(res.json.data.sale.customer_mobile, "******1234");
+});
+
+test("API refuses to start in production when CORS_ORIGINS is empty", () => {
+  const { spawnSync } = require("node:child_process");
+  const path = require("node:path");
+  const indexPath = path.resolve(__dirname, "../index.js");
+
+  const result = spawnSync(process.execPath, [indexPath], {
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      CORS_ORIGINS: "",
+    },
+    encoding: "utf8",
+  });
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr || "", /CORS_ORIGINS/);
+});
+
+test("Helmet sets Content-Security-Policy and X-Frame-Options: DENY", async () => {
+  const http = require("node:http");
+  const app = require("../index");
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+  try {
+    const port = server.address().port;
+    const response = await fetch(`http://127.0.0.1:${port}/api/health`);
+    const csp = response.headers.get("content-security-policy") || "";
+    const xFrameOptions = response.headers.get("x-frame-options") || "";
+
+    assert.match(csp, /frame-ancestors 'none'/);
+    assert.match(csp, /script-src 'self'/);
+    assert.equal(xFrameOptions.toUpperCase(), "DENY");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

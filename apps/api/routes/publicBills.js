@@ -51,14 +51,20 @@ router.get("/bill/:token", publicBillRateLimit, async (req, res) => {
     const tokenHash = hashShareToken(rawToken);
     const { data: tokenRow, error: tokenError } = await supabaseAdmin
       .from("invoice_share_tokens")
-      .select("id, sale_id, branch_id, expires_at, revoked_at")
+      .select("id, token_hash, sale_id, branch_id, expires_at, revoked_at")
       .eq("token_hash", tokenHash)
       .maybeSingle();
 
     if (tokenError) throw tokenError;
 
+    const storedHash = typeof tokenRow?.token_hash === "string" ? tokenRow.token_hash : "";
+    const hashMatches =
+      storedHash.length === tokenHash.length &&
+      crypto.timingSafeEqual(Buffer.from(storedHash, "utf8"), Buffer.from(tokenHash, "utf8"));
+
     const isExpired =
       !tokenRow ||
+      !hashMatches ||
       Boolean(tokenRow.revoked_at) ||
       new Date(tokenRow.expires_at).getTime() <= Date.now();
 

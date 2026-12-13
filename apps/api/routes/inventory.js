@@ -169,7 +169,11 @@ router.get("/availability", authenticate({ roles: ["owner", "admin", "staff"] })
     return sendSuccess(res, { message: "OK", data: { branches: branchList,
       stock } });
   } catch (error) {
-    console.error("Inventory availability error:", error);
+    console.error(
+      "Branch-wise stock error:",
+      error?.code ? `[${error.code}]` : "",
+      error?.message || "Unknown error"
+    );
 
     return sendError(res, { status: 500, message: "Unable to load branch-wise stock availability" });
   }
@@ -376,7 +380,11 @@ router.get("/", async (req, res) => {
         adjustment_history_count: adjustmentHistoryCount,
       } } });
   } catch (error) {
-    console.error("Inventory GET error:", error);
+    console.error(
+      "Branch-wise stock error:",
+      error?.code ? `[${error.code}]` : "",
+      error?.message || "Unknown error"
+    );
 
     return sendError(res, { status: 500, message: "Unable to load inventory" });
   }
@@ -396,7 +404,11 @@ router.get("/transfer/branches", async (req, res) => {
 
     return sendSuccess(res, { message: "OK", data: { branches: branches || [] } });
   } catch (error) {
-    console.error("Transfer branches GET error:", error);
+    console.error(
+      "Branch-wise stock error:",
+      error?.code ? `[${error.code}]` : "",
+      error?.message || "Unknown error"
+    );
 
     return sendError(res, { status: 500, message: "Unable to load transfer destination branches" });
   }
@@ -533,7 +545,11 @@ router.get("/adjustments", async (req, res) => {
 
     return sendSuccess(res, { message: "OK", data: { adjustments } });
   } catch (error) {
-    console.error("Stock adjustment history error:", error);
+    console.error(
+      "Branch-wise stock error:",
+      error?.code ? `[${error.code}]` : "",
+      error?.message || "Unknown error"
+    );
 
     return sendError(res, { status: 500, message: "Unable to load stock adjustment history" });
   }
@@ -566,7 +582,11 @@ router.post("/bulk-adjust", async (req, res) => {
       p_adjustments: adjustments,
     });
     if (error) {
-      console.error("Bulk stock adjustment RPC error:", error);
+      console.error(
+        "Inventory error:",
+        error?.code ? `[${error.code}]` : "",
+        error?.message || "Unknown error"
+      );
       return sendError(res, { status: 400, message: safeBusinessErrorMessage(error, "Bulk stock update failed"), logLabel: "Operation error:", error });
     }
     return sendSuccess(res, { message: "OK", data: { branch: batch.branch, updated_count: batch.rows.length, result: data } });
@@ -646,7 +666,11 @@ router.post("/adjust", async (req, res) => {
     );
 
     if (error) {
-      console.error("Stock adjustment RPC error:", error);
+      console.error(
+        "Inventory error:",
+        error?.code ? `[${error.code}]` : "",
+        error?.message || "Unknown error"
+      );
 
       return sendError(res, { status: 400, message: safeBusinessErrorMessage(error, "Stock adjustment failed"), logLabel: "Operation error:", error });
     }
@@ -687,7 +711,11 @@ router.post("/adjust", async (req, res) => {
 
     return sendSuccess(res, { message: "Stock adjusted successfully", data: { adjustment: data } });
   } catch (error) {
-    console.error("Inventory adjustment error:", error);
+    console.error(
+      "Branch-wise stock error:",
+      error?.code ? `[${error.code}]` : "",
+      error?.message || "Unknown error"
+    );
 
     return sendError(res, { status: 500, message: "Unable to adjust stock" });
   }
@@ -739,14 +767,22 @@ router.post("/transfer/initiate", async (req, res) => {
     );
 
     if (error) {
-      console.error("Initiate transfer RPC error:", error);
+      console.error(
+        "Inventory error:",
+        error?.code ? `[${error.code}]` : "",
+        error?.message || "Unknown error"
+      );
 
       return sendError(res, { status: 400, message: safeBusinessErrorMessage(error, "Unable to initiate stock transfer"), logLabel: "Operation error:", error });
     }
 
     return sendSuccess(res, { message: "Stock transfer initiated successfully", data: { transfer: data } });
   } catch (error) {
-    console.error("Initiate transfer error:", error);
+    console.error(
+      "Branch-wise stock error:",
+      error?.code ? `[${error.code}]` : "",
+      error?.message || "Unknown error"
+    );
 
     return sendError(res, { status: 500, message: "Unable to initiate stock transfer" });
   }
@@ -771,14 +807,22 @@ router.post("/transfer/:transferId/receive", async (req, res) => {
     );
 
     if (error) {
-      console.error("Receive transfer RPC error:", error);
+      console.error(
+        "Inventory error:",
+        error?.code ? `[${error.code}]` : "",
+        error?.message || "Unknown error"
+      );
 
       return sendError(res, { status: 400, message: safeBusinessErrorMessage(error, "Unable to receive stock transfer"), logLabel: "Operation error:", error });
     }
 
     return sendSuccess(res, { message: "Stock transfer received successfully", data: { transfer: data } });
   } catch (error) {
-    console.error("Receive transfer error:", error);
+    console.error(
+      "Branch-wise stock error:",
+      error?.code ? `[${error.code}]` : "",
+      error?.message || "Unknown error"
+    );
 
     return sendError(res, { status: 500, message: "Unable to receive stock transfer" });
   }
@@ -817,14 +861,22 @@ router.post("/transfer/:transferId/cancel", async (req, res) => {
     );
 
     if (error) {
-      console.error("Cancel transfer RPC error:", error);
+      console.error(
+        "Inventory error:",
+        error?.code ? `[${error.code}]` : "",
+        error?.message || "Unknown error"
+      );
 
       return sendError(res, { status: 400, message: safeBusinessErrorMessage(error, "Unable to cancel stock transfer"), logLabel: "Operation error:", error });
     }
 
     return sendSuccess(res, { message: "Stock transfer cancelled successfully", data: { transfer: data } });
   } catch (error) {
-    console.error("Cancel transfer error:", error);
+    console.error(
+      "Branch-wise stock error:",
+      error?.code ? `[${error.code}]` : "",
+      error?.message || "Unknown error"
+    );
 
     return sendError(res, { status: 500, message: "Unable to cancel stock transfer" });
   }
@@ -967,7 +1019,11 @@ router.get("/transfers", async (req, res) => {
 
     return sendSuccess(res, { message: "OK", data: { transfers: result } });
   } catch (error) {
-    console.error("Inventory transfers GET error:", error);
+    console.error(
+      "Branch-wise stock error:",
+      error?.code ? `[${error.code}]` : "",
+      error?.message || "Unknown error"
+    );
 
     return sendError(res, { status: 500, message: "Unable to load stock transfers" });
   }
