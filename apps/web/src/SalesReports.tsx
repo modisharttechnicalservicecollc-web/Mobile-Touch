@@ -26,6 +26,54 @@ type Sale = {
   cancellation_reason: string | null;
 };
 
+type BillDetailData = {
+  sale: {
+    id: string;
+    invoice_number: string;
+    branch_id: string;
+    customer_name: string | null;
+    customer_mobile: string | null;
+    payment_method: string | null;
+    invoice_date: string;
+    subtotal: number;
+    discount_type: string | null;
+    discount_value: number | null;
+    discount_amount: number;
+    gst_enabled: boolean;
+    gst_rate: number | null;
+    gst_amount: number;
+    grand_total: number;
+    status: string;
+    cancellation_reason: string | null;
+  };
+  items: Array<{
+    id: string;
+    product_id: string;
+    quantity: number;
+    selling_price: number;
+    warranty_enabled: boolean;
+    serial_number: string | null;
+    serial_numbers: string[] | null;
+    line_total: number;
+    products: { product_name: string; product_code: string } | null;
+  }>;
+  branch: {
+    branch_code: string;
+    branch_name: string;
+    address: string | null;
+    phone: string | null;
+  } | null;
+  cashier_name: string;
+  customer_address: string;
+};
+
+function maskMobileForStaff(mobile: string | null | undefined, role: string) {
+  const raw = String(mobile || "").trim();
+  if (!raw) return "—";
+  if (role !== "staff") return raw;
+  return raw.length > 4 ? `${"*".repeat(raw.length - 4)}${raw.slice(-4)}` : raw;
+}
+
 const money = (value: number) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -33,7 +81,15 @@ const money = (value: number) =>
     maximumFractionDigits: 2,
   }).format(Number(value || 0));
 
-export default function SalesReports({ role = "" }: { role?: string }) {
+export default function SalesReports({
+  role = "",
+  onNavigate,
+  onBreadcrumbSubChange,
+}: {
+  role?: string;
+  onNavigate?: (page: string) => void;
+  onBreadcrumbSubChange?: (sub: string) => void;
+}) {
   const canCancelBills = role === "owner" || role === "admin";
   const { toast, confirm, prompt } = useFeedback();
   const [sales, setSales] = useState<Sale[]>([]);
@@ -41,10 +97,32 @@ export default function SalesReports({ role = "" }: { role?: string }) {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<10 | 25 | 50>(10);
+  const [detailData, setDetailData] = useState<BillDetailData | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [cancellingId, setCancellingId] = useState("");
   const [printingId, setPrintingId] = useState("");
   const [sharingId, setSharingId] = useState("");
   const [revokingId, setRevokingId] = useState("");
+
+  async function openBillDetail(sale: Sale) {
+    try {
+      setDetailLoading(true);
+      const res = await apiFetch<BillDetailData>(`/api/sales/${sale.id}/invoice`);
+      setDetailData(res);
+      onBreadcrumbSubChange?.(`Bill ${res.sale.invoice_number}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Unable to load bill details.");
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
+  function closeBillDetail() {
+    setDetailData(null);
+    onBreadcrumbSubChange?.("");
+  }
 
   async function shareBill(sale: Sale) {
     try {
@@ -102,7 +180,8 @@ export default function SalesReports({ role = "" }: { role?: string }) {
     return () => window.clearTimeout(timer);
   }, [loadSales]);
 
-  const cancelBill = async (sale: Sale) => {
+  async function cancelBill(sale: Sale) {
+    if (!canCancelBills) return;
     const reason = await prompt({
       title: `Cancel bill ${sale.invoice_number}?`,
       message: "Enter the cancellation reason. Stock will be restored to the branch.",
@@ -208,6 +287,213 @@ export default function SalesReports({ role = "" }: { role?: string }) {
     outline: "none",
   };
 
+  const totalPages = Math.max(1, Math.ceil(filteredSales.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedSales = filteredSales.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  if (detailData) {
+    const s = detailData.sale;
+    const isCancelled = s.status?.toLowerCase() === "cancelled";
+    const summarySale: Sale = {
+      id: s.id,
+      invoice_number: s.invoice_number,
+      branch_id: s.branch_id,
+      customer_name: s.customer_name,
+      customer_mobile: s.customer_mobile,
+      payment_method: s.payment_method,
+      invoice_date: s.invoice_date,
+      subtotal: s.subtotal,
+      discount_type: s.discount_type,
+      discount_value: Number(s.discount_value || 0),
+      discount_amount: s.discount_amount,
+      gst_enabled: s.gst_enabled,
+      gst_amount: s.gst_amount,
+      grand_total: s.grand_total,
+      status: s.status,
+      cancellation_reason: s.cancellation_reason,
+    };
+
+    return (
+      <div className="module-page">
+        <div className="module-card">
+          <div className="module-heading" style={{ marginBottom: 0 }}>
+            <div>
+              <h2>Bill {s.invoice_number}</h2>
+              <p>
+                {new Date(s.invoice_date).toLocaleString("en-IN")} ·{" "}
+                {detailData.branch?.branch_name || "Branch"}
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="module-secondary"
+                onClick={closeBillDetail}
+              >
+                ← Back to Sales Reports
+              </button>
+              <button
+                type="button"
+                className="module-primary"
+                disabled={printingId === s.id}
+                onClick={() => void reprintBill(summarySale)}
+              >
+                {printingId === s.id ? "Loading..." : "Re-print"}
+              </button>
+              <button
+                type="button"
+                className="module-secondary"
+                disabled={sharingId === s.id}
+                onClick={() => void shareBill(summarySale)}
+              >
+                {sharingId === s.id ? "Sharing..." : "WhatsApp"}
+              </button>
+              {canCancelBills && !isCancelled && (
+                <button
+                  type="button"
+                  className="mt-btn-danger"
+                  disabled={cancellingId === s.id}
+                  onClick={() => void cancelBill(summarySale)}
+                >
+                  {cancellingId === s.id ? "Cancelling..." : "Cancel Bill"}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="bill-detail-grid">
+          <div className="module-card">
+            <div className="module-heading">
+              <div>
+                <h2>Line Items ({detailData.items.length})</h2>
+                <p>Sold products, serial numbers, and warranty status</p>
+              </div>
+            </div>
+            <div className="module-table-wrap">
+              <table className="module-table">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>Qty</th>
+                    <th>Rate</th>
+                    <th>Serials / Warranty</th>
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detailData.items.map((item) => {
+                    const serials =
+                      item.serial_numbers && item.serial_numbers.length > 0
+                        ? item.serial_numbers
+                        : item.serial_number
+                          ? [item.serial_number]
+                          : [];
+                    return (
+                      <tr key={item.id}>
+                        <td>
+                          <strong>{item.products?.product_name || "Product"}</strong>
+                          <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
+                            {item.products?.product_code || "—"}
+                          </div>
+                        </td>
+                        <td>{item.quantity}</td>
+                        <td>{money(item.selling_price)}</td>
+                        <td>
+                          {serials.length > 0 ? serials.join(", ") : "—"}
+                          {item.warranty_enabled && (
+                            <div style={{ fontSize: "11px", color: "#15803d", fontWeight: 600 }}>
+                              Warranty enabled
+                            </div>
+                          )}
+                        </td>
+                        <td><strong>{money(item.line_total)}</strong></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="bill-detail-side">
+            <div className="module-card">
+              <h3 style={{ margin: "0 0 12px" }}>Summary</h3>
+              <div style={{ display: "grid", gap: "8px", fontSize: "13px" }}>
+                <div><strong>Invoice:</strong> {s.invoice_number}</div>
+                <div><strong>Date:</strong> {new Date(s.invoice_date).toLocaleString("en-IN")}</div>
+                <div>
+                  <strong>Branch:</strong> {detailData.branch?.branch_name || "—"} (
+                  {detailData.branch?.branch_code || "—"})
+                </div>
+                <div><strong>Cashier:</strong> {detailData.cashier_name || "—"}</div>
+              </div>
+            </div>
+
+            <div className="module-card">
+              <h3 style={{ margin: "0 0 12px" }}>Customer</h3>
+              <div style={{ display: "grid", gap: "8px", fontSize: "13px" }}>
+                <div><strong>Name:</strong> {s.customer_name || "Walk-in Customer"}</div>
+                <div><strong>Mobile:</strong> {maskMobileForStaff(s.customer_mobile, role)}</div>
+                <div><strong>Address:</strong> {detailData.customer_address || "—"}</div>
+              </div>
+            </div>
+
+            <div className="module-card">
+              <h3 style={{ margin: "0 0 12px" }}>Payment & Status</h3>
+              <div style={{ display: "grid", gap: "8px", fontSize: "13px" }}>
+                <div><strong>Method:</strong> {formatPaymentMethod(s.payment_method)}</div>
+                <div>
+                  <strong>Status:</strong>{" "}
+                  <span className={isCancelled ? "cancelled-status" : "status"}>
+                    {s.status}
+                  </span>
+                </div>
+                {isCancelled && s.cancellation_reason && (
+                  <div style={{ color: "#b91c1c" }}>
+                    <strong>Reason:</strong> {s.cancellation_reason}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="module-card">
+              <h3 style={{ margin: "0 0 12px" }}>Totals</h3>
+              <div style={{ display: "grid", gap: "8px", fontSize: "13px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span>Subtotal</span>
+                  <strong>{money(s.subtotal)}</strong>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span>Discount</span>
+                  <strong>-{money(s.discount_amount)}</strong>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span>
+                    GST{s.gst_rate !== null && s.gst_rate !== undefined ? ` (${s.gst_rate}%)` : ""}
+                  </span>
+                  <strong>{money(s.gst_amount)}</strong>
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    paddingTop: "8px",
+                    borderTop: "1px solid var(--border-color, #e2e8f0)",
+                    fontSize: "16px",
+                  }}
+                >
+                  <strong>Grand Total</strong>
+                  <strong>{money(s.grand_total)}</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div style={{ padding: "24px", width: "100%", boxSizing: "border-box" }}>
       {/* Page heading */}
@@ -245,23 +531,34 @@ export default function SalesReports({ role = "" }: { role?: string }) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={loadSales}
-          disabled={loading}
-          style={{
-            padding: "10px 18px",
-            border: "1px solid var(--border-color, #cbd5e1)",
-            borderRadius: "8px",
-            background: "var(--bg-surface, #ffffff)",
-            color: "var(--text-primary, #174c75)",
-            fontWeight: 600,
-            fontSize: "14px",
-            cursor: loading ? "not-allowed" : "pointer",
-          }}
-        >
-          {loading ? "Loading..." : "↻ Refresh"}
-        </button>
+        <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={loadSales}
+            disabled={loading}
+            style={{
+              padding: "10px 18px",
+              border: "1px solid var(--border-color, #cbd5e1)",
+              borderRadius: "8px",
+              background: "var(--bg-surface, #ffffff)",
+              color: "var(--text-primary, #174c75)",
+              fontWeight: 600,
+              fontSize: "14px",
+              cursor: loading ? "not-allowed" : "pointer",
+            }}
+          >
+            {loading ? "Loading..." : "↻ Refresh"}
+          </button>
+          {onNavigate && (
+            <button
+              type="button"
+              className="module-primary"
+              onClick={() => onNavigate("Billing")}
+            >
+              + New Bill
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Error message */}
@@ -388,9 +685,27 @@ export default function SalesReports({ role = "" }: { role?: string }) {
             Bill History
           </h3>
 
-          <span style={{ color: "#526277", fontSize: "13px" }}>
-            Showing {filteredSales.length} bills
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "var(--text-secondary)" }}>
+              Show
+              <select
+                aria-label="Sales per page"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value) as 10 | 25 | 50);
+                  setPage(1);
+                }}
+                style={{ ...inputStyle, padding: "5px 8px" }}
+              >
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+              </select>
+            </label>
+            <span style={{ color: "var(--text-secondary)", fontSize: "13px" }}>
+              Showing {pagedSales.length} of {filteredSales.length} bills
+            </span>
+          </div>
         </div>
 
         {loading ? (
@@ -444,15 +759,12 @@ export default function SalesReports({ role = "" }: { role?: string }) {
               </thead>
 
               <tbody>
-                {filteredSales.map((sale) => {
+                {pagedSales.map((sale) => {
                   const isCancelled =
                     sale.status?.toLowerCase() === "cancelled";
 
                   return (
-                    <tr
-                      key={sale.id}
-                      style={{ borderBottom: "1px solid #e2e8f0" }}
-                    >
+                    <tr key={sale.id} style={{ borderTop: "1px solid #e2e8f0" }}>
                       <td style={{ padding: "14px 10px", color: "#172033", fontWeight: 600 }}>
                         {sale.invoice_number}
                       </td>
@@ -526,6 +838,24 @@ export default function SalesReports({ role = "" }: { role?: string }) {
 
                       <td style={{ padding: "14px 10px" }}>
                         <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            onClick={() => void openBillDetail(sale)}
+                            disabled={detailLoading}
+                            style={{
+                              background: "#0f766e",
+                              color: "#ffffff",
+                              border: "none",
+                              borderRadius: "6px",
+                              padding: "8px 11px",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              cursor: detailLoading ? "not-allowed" : "pointer",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            View
+                          </button>
                           <button
                             type="button"
                             onClick={() => void reprintBill(sale)}
@@ -614,6 +944,32 @@ export default function SalesReports({ role = "" }: { role?: string }) {
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {filteredSales.length > 0 && (
+          <div className="pagination-bar">
+            <span>
+              Page {safePage} of {totalPages}
+            </span>
+            <div className="pagination-controls">
+              <button
+                type="button"
+                className="module-secondary"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="module-secondary"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
       </div>

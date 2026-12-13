@@ -83,8 +83,7 @@ export function StockTransferHistory({
                   "From Branch",
                   "To Branch",
                   "Products",
-                  "Initiated",
-                  "Received",
+                  "Timeline",
                   "Status",
                   "Action",
                 ].map((heading) => (
@@ -145,12 +144,61 @@ export function StockTransferHistory({
                       ))}
                     </td>
 
-                    <td style={{ padding: "12px", whiteSpace: "nowrap" }}>
-                      {dateTime(transfer.initiated_at)}
-                    </td>
-
-                    <td style={{ padding: "12px", whiteSpace: "nowrap" }}>
-                      {dateTime(transfer.received_at)}
+                    <td style={{ padding: "12px" }}>
+                      <div className="transfer-timeline">
+                        {(
+                          transfer.timeline || [
+                            {
+                              key: "initiated",
+                              label: "Initiated",
+                              state: "completed" as const,
+                              timestamp: transfer.initiated_at,
+                              user: transfer.initiated_by_name || transfer.from_branch?.branch_name || "",
+                            },
+                            {
+                              key: "in_transit",
+                              label: "In transit",
+                              state:
+                                transfer.status.toLowerCase() === "pending"
+                                  ? ("active" as const)
+                                  : ("completed" as const),
+                              timestamp: transfer.initiated_at,
+                              user: transfer.from_branch?.branch_name || "",
+                            },
+                            {
+                              key: transfer.status.toLowerCase() === "cancelled" ? "cancelled" : "received",
+                              label: transfer.status.toLowerCase() === "cancelled" ? "Cancelled" : "Received",
+                              state:
+                                transfer.status.toLowerCase() === "cancelled"
+                                  ? ("cancelled" as const)
+                                  : transfer.status.toLowerCase() === "received"
+                                    ? ("completed" as const)
+                                    : ("pending" as const),
+                              timestamp: transfer.received_at,
+                              user: transfer.received_by_name || transfer.to_branch?.branch_name || "",
+                            },
+                          ]
+                        ).map((step) => {
+                          const icon =
+                            step.state === "completed"
+                              ? "✓"
+                              : step.state === "cancelled"
+                                ? "✕"
+                                : step.state === "active"
+                                  ? "→"
+                                  : "•";
+                          return (
+                            <div key={step.key} className={`transfer-step transfer-step-${step.state}`}>
+                              <span className="transfer-step-dot" aria-hidden="true">{icon}</span>
+                              <div className="transfer-step-meta">
+                                <strong>{step.label}</strong>
+                                {step.timestamp && <span>{dateTime(step.timestamp)}</span>}
+                                {step.user && <span>{step.user}</span>}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </td>
 
                     <td style={{ padding: "12px" }}>

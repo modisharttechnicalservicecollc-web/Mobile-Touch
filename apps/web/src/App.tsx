@@ -142,6 +142,20 @@ function AppShell() {
   const [searchResults, setSearchResults] = useState<GlobalSearchResults | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
 
+  const [alertsSummary, setAlertsSummary] = useState<{
+    totalCount: number;
+    items: Array<{
+      key: string;
+      label: string;
+      count: number;
+      targetPage: string;
+      severity: string;
+    }>;
+  }>({ totalCount: 0, items: [] });
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [breadcrumbSub, setBreadcrumbSub] = useState<string>("");
+
   const refreshBranding = useCallback(async (branchId?: string | null) => {
     const info = await fetchBranding(branchId);
     setBranding(info);
@@ -351,6 +365,48 @@ function AppShell() {
     return () => window.clearTimeout(timer);
   }, [profile, searchQuery, selectedBranchId]);
 
+  useEffect(() => {
+    if (!profile || profile.role === "staff") {
+      return;
+    }
+    let activeFlag = true;
+    const params = new URLSearchParams();
+    if (profile.role === "owner" && selectedBranchId) {
+      params.set("branch_id", selectedBranchId);
+    }
+    const query = params.toString() ? `?${params.toString()}` : "";
+    apiFetch<{
+      totalCount: number;
+      items: Array<{
+        key: string;
+        label: string;
+        count: number;
+        targetPage: string;
+        severity: string;
+      }>;
+    }>(`/api/alerts${query}`)
+      .then((res) => {
+        if (activeFlag && res) {
+          setAlertsSummary({
+            totalCount: Number(res.totalCount || 0),
+            items: res.items || [],
+          });
+        }
+      })
+      .catch(() => {
+        // Ignore transient alerts load error
+      });
+    return () => {
+      activeFlag = false;
+    };
+  }, [profile, selectedBranchId, active]);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
   const visibleSections = useMemo(() => {
     if (!profile) return [];
     return MENU_SECTIONS.map((group) => ({
@@ -367,11 +423,33 @@ function AppShell() {
     setActive("Dashboard");
   }
 
-  function handleNavigate(page: string) {
+  const breadcrumbParts = useMemo(() => {
+    for (const group of MENU_SECTIONS) {
+      const match = group.items.find((item) => item.name === active);
+      if (match) {
+        const parts = [group.section, match.label];
+        if (breadcrumbSub) parts.push(breadcrumbSub);
+        return parts;
+      }
+    }
+    return breadcrumbSub ? [active, breadcrumbSub] : [active];
+  }, [active, breadcrumbSub]);
+
+  const handleNavigate = useCallback((page: string) => {
     setActive(page);
+    setBreadcrumbSub("");
     setSidebarOpen(false);
     setSearchOpen(false);
+    setAlertsOpen(false);
     setUserMenuOpen(false);
+  }, []);
+
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+      void document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      void document.exitFullscreen?.().catch(() => {});
+    }
   }
 
   function handleReorder(productId: string, targetBranchId: string) {
@@ -498,8 +576,10 @@ function AppShell() {
                 ☰
               </button>
               <div>
-                <span className="breadcrumb">{branding.shop_name} /</span>
                 <h2>{active}</h2>
+                <div className="breadcrumb" aria-label="Breadcrumb">
+                  {breadcrumbParts.join(" › ")}
+                </div>
               </div>
             </div>
 
@@ -610,6 +690,53 @@ function AppShell() {
                 </select>
               )}
 
+              {profile.role !== "staff" && (
+                <div className="alerts-dropdown-wrap">
+                  <button
+                    type="button"
+                    className="theme-toggle-btn alerts-bell-btn"
+                    aria-label="Alerts"
+                    onClick={() => setAlertsOpen((open) => !open)}
+                  >
+                    🔔
+                    {alertsSummary.totalCount > 0 && (
+                      <span className="alerts-badge">{alertsSummary.totalCount}</span>
+                    )}
+                  </button>
+                  {alertsOpen && (
+                    <div className="alerts-dropdown-menu">
+                      <div className="alerts-dropdown-header">
+                        <strong>Alerts</strong>
+                        <span>{alertsSummary.totalCount} active</span>
+                      </div>
+                      {alertsSummary.items.map((item) => (
+                        <button
+                          key={item.key}
+                          type="button"
+                          className="alerts-dropdown-item"
+                          onClick={() => handleNavigate(item.targetPage)}
+                        >
+                          <span>{item.label}</span>
+                          <span className={`alerts-count-pill severity-${item.severity}`}>
+                            {item.count}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="theme-toggle-btn fullscreen-toggle-btn"
+                aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+                title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                onClick={toggleFullscreen}
+              >
+                {isFullscreen ? "🗗" : "⛶"}
+              </button>
+
               <button
                 type="button"
                 className="theme-toggle-btn"
@@ -684,7 +811,11 @@ function AppShell() {
               ) : active === "Audit Logs" && profile.role === "owner" ? (
                 <AuditLogs />
               ) : active === "Sales Reports" ? (
-                <SalesReports role={profile.role} />
+                <SalesReports
+                  role={profile.role}
+                  onNavigate={handleNavigate}
+                  onBreadcrumbSubChange={setBreadcrumbSub}
+                />
               ) : active === "Expenses" &&
                 (profile.role === "owner" || profile.role === "admin") ? (
                 <Expenses role={profile.role} branchId={profile.branch_id} />

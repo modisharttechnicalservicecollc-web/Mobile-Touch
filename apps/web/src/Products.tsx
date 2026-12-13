@@ -57,6 +57,8 @@ const [categorySaving, setCategorySaving] = useState(false);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [showInactive, setShowInactive] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<10 | 25 | 50>(10);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -692,7 +694,26 @@ const [categorySaving, setCategorySaving] = useState(false);
       <div className="products-table-card">
         <div className="products-table-heading">
           <h2>Product Catalogue</h2>
-          <span>{filteredProducts.length} products</span>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13px" }}>
+              Show
+              <select
+                aria-label="Products per page"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value) as 10 | 25 | 50);
+                  setPage(1);
+                }}
+              >
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+              </select>
+            </label>
+            <span>
+              {filteredProducts.length} {filteredProducts.length === 1 ? "product" : "products"}
+            </span>
+          </div>
         </div>
 
         <div className="products-table-wrap">
@@ -718,7 +739,12 @@ const [categorySaving, setCategorySaving] = useState(false);
                   </td>
                 </tr>
               ) : (
-                filteredProducts.map((product) => {
+                filteredProducts
+                  .slice(
+                    (Math.min(page, Math.max(1, Math.ceil(filteredProducts.length / pageSize))) - 1) * pageSize,
+                    Math.min(page, Math.max(1, Math.ceil(filteredProducts.length / pageSize))) * pageSize
+                  )
+                  .map((product) => {
                   const category = categories.find(
                     (item) => item.id === product.category_id
                   );
@@ -794,6 +820,36 @@ const [categorySaving, setCategorySaving] = useState(false);
             </tbody>
           </table>
         </div>
+
+        {filteredProducts.length > 0 && (() => {
+          const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
+          const safePage = Math.min(page, totalPages);
+          return (
+            <div className="pagination-bar">
+              <span>
+                Page {safePage} of {totalPages}
+              </span>
+              <div className="pagination-controls">
+                <button
+                  type="button"
+                  className="module-secondary"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  className="module-secondary"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

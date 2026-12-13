@@ -5,6 +5,7 @@ const supabaseAdmin = require("../supabase");
 const { authenticate } = require("../middleware/authMiddleware");
 const { validateUuidParam } = require("../middleware/validateUuid");
 const { sendSuccess, sendError, safeBusinessErrorMessage } = require("../utils/apiResponse");
+const { buildTransferTimeline } = require("../utils/transferTimeline");
 
 router.param("transferId", validateUuidParam("transferId"));
 
@@ -761,6 +762,25 @@ router.get("/transfers", async (req, res) => {
     const productIds = [
       ...new Set((items || []).map((item) => item.product_id)),
     ];
+    const actorIds = [
+      ...new Set(
+        transferList
+          .flatMap((t) => [t.initiated_by, t.received_by])
+          .filter(Boolean)
+      ),
+    ];
+
+    let actorProfiles = [];
+    if (actorIds.length > 0) {
+      const { data: actorsData, error: actorError } = await supabaseAdmin
+        .from("profiles")
+        .select("id, full_name")
+        .in("id", actorIds);
+      if (!actorError && actorsData) {
+        actorProfiles = actorsData;
+      }
+    }
+    const actorMap = new Map(actorProfiles.map((p) => [p.id, p.full_name]));
 
     let products = [];
 
@@ -783,17 +803,25 @@ router.get("/transfers", async (req, res) => {
       products.map((product) => [product.id, product])
     );
 
-    const result = transferList.map((transfer) => ({
-      ...transfer,
-      from_branch: branchMap.get(transfer.from_branch_id) || null,
-      to_branch: branchMap.get(transfer.to_branch_id) || null,
-      items: (items || [])
-        .filter((item) => item.transfer_id === transfer.id)
-        .map((item) => ({
-          ...item,
-          product: productMap.get(item.product_id) || null,
-        })),
-    }));
+    const result = transferList.map((transfer) => {
+      const enriched = {
+        ...transfer,
+        from_branch: branchMap.get(transfer.from_branch_id) || null,
+        to_branch: branchMap.get(transfer.to_branch_id) || null,
+        initiated_by_name: transfer.initiated_by ? actorMap.get(transfer.initiated_by) || null : null,
+        received_by_name: transfer.received_by ? actorMap.get(transfer.received_by) || null : null,
+        items: (items || [])
+          .filter((item) => item.transfer_id === transfer.id)
+          .map((item) => ({
+            ...item,
+            product: productMap.get(item.product_id) || null,
+          })),
+      };
+      return {
+        ...enriched,
+        timeline: buildTransferTimeline(enriched),
+      };
+    });
 
     return sendSuccess(res, { message: "OK", data: { transfers: result } });
   } catch (error) {

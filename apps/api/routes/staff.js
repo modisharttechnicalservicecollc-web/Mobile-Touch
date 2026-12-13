@@ -130,6 +130,7 @@ router.get("/", authenticate({ roles: ["owner"] }), async (req, res) => {
         return {
           ...profile,
           email: data?.user?.email || null,
+          last_sign_in_at: data?.user?.last_sign_in_at || null,
           branch_name:
             branches?.find((branch) => branch.id === profile.branch_id)?.branch_name || null,
         };

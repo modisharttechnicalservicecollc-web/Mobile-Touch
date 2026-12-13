@@ -1,6 +1,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "./lib/api";
+import { TableSkeleton } from "./components/ui/Skeleton";
 
 type UserRole = "admin" | "staff";
 
@@ -13,7 +14,18 @@ type UserAccount = {
   mobile_number: string | null;
   email: string | null;
   is_active: boolean;
+  last_sign_in_at?: string | null;
 };
+
+function getInitials(name: string) {
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 type Branch = {
   id: string;
@@ -323,7 +335,7 @@ export default function StaffUsers() {
         </div>
 
         {loading ? (
-          <p>Loading accounts...</p>
+          <TableSkeleton rows={4} />
         ) : users.length === 0 ? (
           <p>No accounts found.</p>
         ) : (
@@ -336,6 +348,7 @@ export default function StaffUsers() {
                   <th>Login ID</th>
                   <th>Branch</th>
                   <th>Status</th>
+                  <th>Last Login</th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -343,13 +356,30 @@ export default function StaffUsers() {
               <tbody>
                 {users.map((user) => (
                   <tr key={user.id}>
-                    <td>{user.full_name}</td>
-                    <td>{user.role.toUpperCase()}</td>
                     <td>
-  {user.role === "staff"
-    ? user.mobile_number || "—"
-    : user.email || "—"}
-</td>
+                      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                        <span className="staff-avatar" aria-hidden="true">
+                          {getInitials(user.full_name)}
+                        </span>
+                        <strong>{user.full_name}</strong>
+                      </div>
+                    </td>
+                    <td>
+                      <span
+                        className="badge"
+                        style={{
+                          background: user.role === "admin" ? "#dbeafe" : "#f1f5f9",
+                          color: user.role === "admin" ? "#1d4ed8" : "#334155",
+                        }}
+                      >
+                        {user.role.toUpperCase()}
+                      </span>
+                    </td>
+                    <td>
+                      {user.role === "staff"
+                        ? user.mobile_number || "—"
+                        : user.email || "—"}
+                    </td>
                     <td>{user.branch_name || "Not assigned"}</td>
                     <td>
                       <span
@@ -361,6 +391,11 @@ export default function StaffUsers() {
                       >
                         {user.is_active ? "Active" : "Inactive"}
                       </span>
+                    </td>
+                    <td style={{ whiteSpace: "nowrap", fontSize: "12px", color: "var(--text-secondary)" }}>
+                      {user.last_sign_in_at
+                        ? new Date(user.last_sign_in_at).toLocaleString("en-IN")
+                        : "Never"}
                     </td>
                     <td>
                       <div className="staff-actions">

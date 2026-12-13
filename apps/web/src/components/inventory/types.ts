@@ -45,16 +45,27 @@ export type TransferItem = {
   } | null;
 };
 
+export type TransferTimelineStep = {
+  key: string;
+  label: string;
+  state: "completed" | "active" | "pending" | "cancelled";
+  timestamp: string | null;
+  user: string;
+};
+
 export type StockTransfer = {
   id: string;
   transfer_number: string;
   status: string;
   initiated_at: string;
   received_at: string | null;
+  initiated_by_name?: string | null;
+  received_by_name?: string | null;
   notes: string | null;
   from_branch: Branch | null;
   to_branch: Branch | null;
   items: TransferItem[];
+  timeline?: TransferTimelineStep[];
 };
 
 export type StockAdjustmentAudit = {
