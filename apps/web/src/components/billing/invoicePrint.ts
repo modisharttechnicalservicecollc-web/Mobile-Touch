@@ -140,12 +140,12 @@ export function printInvoice({
         : "";
   const pageGstSummaryHtml =
     effectiveGstEnabled && rateSummary.length > 0
-      ? `<div style="margin-top:8px"><strong style="font-size:8pt">GST Summary</strong><table class="gst-table"><thead><tr><th>GST %</th><th>Taxable</th><th>CGST %</th><th>CGST ₹</th><th>SGST %</th><th>SGST ₹</th><th>Total GST</th></tr></thead><tbody>${rateSummary
+      ? `<div style="margin-top:8px"><strong style="font-size:8pt">GST Summary</strong><div class="gst-wrap"><table class="gst-table"><thead><tr><th>GST %</th><th>Taxable</th><th>CGST %</th><th>CGST ₹</th><th>SGST %</th><th>SGST ₹</th><th>Total GST</th></tr></thead><tbody>${rateSummary
           .map(
             (r) =>
               `<tr><td>${r.rate}%</td><td>${formatInr(r.taxableAmount)}</td><td>${r.cgstRate}%</td><td>${formatInr(r.cgstAmount)}</td><td>${r.sgstRate}%</td><td>${formatInr(r.sgstAmount)}</td><td>${formatInr(r.totalGst)}</td></tr>`
           )
-          .join("")}</tbody></table>${
+          .join("")}</tbody></table></div>${
           hasInclusiveItems ? `<p style="margin:4px 0 0;font-size:7.5pt;color:#526277">Prices inclusive of GST</p>` : ""
         }</div>`
       : compositionNote
@@ -213,18 +213,18 @@ export function printInvoice({
       (item) => `
       <tr>
         <td><strong>${escapeHtml(item.product.name)}</strong><small>${escapeHtml(item.product.code)}</small></td>
-        <td>${item.quantity}</td>
-        <td>₹${formatInr(item.product.price)}</td>
-        <td>₹${formatInr(Number(item.lineTotal ?? item.product.price * item.quantity))}</td>
+        <td data-label="Qty">${item.quantity}</td>
+        <td data-label="Rate">${formatInr(item.product.price)}</td>
+        <td data-label="Amount">${formatInr(Number(item.lineTotal ?? item.product.price * item.quantity))}</td>
         ${
           showWarranty
-            ? `<td>${
+            ? `<td data-label="Warranty"><span>${
                 item.warranty
                   ? `Yes<br>Serial: ${item.serialNumbers
                       .map((serial, index) => `${index + 1}. ${escapeHtml(serial)}`)
                       .join("<br>")}`
                   : "No"
-              }</td>`
+              }</span></td>`
             : ""
         }
       </tr>`
@@ -251,7 +251,7 @@ export function printInvoice({
   const screenMaxWidth = isThermal ? "72mm" : settings.paper_size === "A5" ? "138mm" : "198mm";
 
   const thermalHtml = `<!doctype html>
-      <html><head><meta charset="UTF-8"><title>Receipt ${escapeHtml(savedInvoiceNumber)}</title>
+      <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Receipt ${escapeHtml(savedInvoiceNumber)}</title>
       <style>
         @page{${pageRule}}*{box-sizing:border-box}
         body{margin:0;font-family:"Courier New",monospace,Arial,sans-serif;color:#111;font-size:8.5pt;line-height:1.3}
@@ -301,10 +301,10 @@ export function printInvoice({
         </tbody></table>
         <div class="rule"></div>
         <div class="totals">
-          <div><span>Subtotal</span><span>₹${formatInr(printedSubtotal)}</span></div>
-          <div><span>Discount</span><span>- ₹${formatInr(printedDiscount)}</span></div>
-          ${effectiveGstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><span>₹${formatInr(printedGst)}</span></div>` : ""}
-          <div class="grand"><span>TOTAL</span><span>₹${formatInr(printedGrandTotal)}</span></div>
+          <div><span>Subtotal</span><span>${formatInr(printedSubtotal)}</span></div>
+          <div><span>Discount</span><span>- ${formatInr(printedDiscount)}</span></div>
+          ${effectiveGstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><span>${formatInr(printedGst)}</span></div>` : ""}
+          <div class="grand"><span>TOTAL</span><span>${formatInr(printedGrandTotal)}</span></div>
         </div>
         ${thermalGstSummaryHtml}
         ${settings.footer ? `<div class="footer">${escapeHtml(settings.footer)}</div>` : ""}
@@ -314,7 +314,7 @@ export function printInvoice({
   const invoice = isThermal
     ? thermalHtml
     : `<!doctype html>
-      <html><head><meta charset="UTF-8"><title>Invoice ${escapeHtml(savedInvoiceNumber)}</title>
+      <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Invoice ${escapeHtml(savedInvoiceNumber)}</title>
       <style>
         @page{${pageRule}}*{box-sizing:border-box}
         body{margin:0;font-family:Arial,sans-serif;color:#172033;font-size:9pt;line-height:1.35}
@@ -337,6 +337,20 @@ export function printInvoice({
         .reprint-meta{margin-top:3px;font-size:7pt;color:#526277}
         .footer{margin:14px 0 0;padding-top:7px;border-top:1px solid #dce3ec;text-align:center;color:#526277;font-size:8pt;white-space:pre-line;overflow-wrap:anywhere}
         @media screen{body{background:#eef2f7;padding:12px}.invoice{max-width:${screenMaxWidth};background:#fff;padding:8mm;box-shadow:0 2px 8px #0002}}
+        .gst-wrap{width:100%;overflow-x:auto}
+        @media screen and (max-width:640px){
+          body{padding:0;font-size:10pt}.invoice{padding:4mm;box-shadow:none}
+          .header{flex-direction:column;align-items:flex-start}.invoice-meta{text-align:left;min-width:0}
+          .details{grid-template-columns:1fr}.billed-by{text-align:left}
+          .items-table,.items-table tbody,.items-table tr,.items-table td{display:block;width:100%!important}
+          .items-table thead{display:none}
+          .items-table tr{border:1px solid #cbd5e1;border-radius:4px;margin-bottom:6px;padding:6px 8px}
+          .items-table td{border:none;padding:2px 0;text-align:left!important;white-space:normal!important;font-size:9pt}
+          .items-table td[data-label]{display:flex;justify-content:space-between;gap:10px}
+          .items-table td[data-label]::before{content:attr(data-label);color:#526277;font-weight:600}
+          .totals{width:100%}
+          .gst-table{font-size:8pt}
+        }
         @media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
       </style></head><body><main class="invoice">
         ${isCancelled ? `<div class="cancelled-banner">CANCELLED INVOICE${cancellationReason ? `<small>Reason: ${escapeHtml(cancellationReason)}</small>` : ""}</div>` : ""}
@@ -345,9 +359,9 @@ export function printInvoice({
         <div class="shop-details">${branchGst}${socialLine}</div>
         <section class="details"><div><strong>Bill To</strong><br>${safeCustomerName}<br>Mobile: ${safeCustomerMobile}<br>Address: ${safeAddress}</div><div class="billed-by"><strong>Billed by</strong><br>${safeCashierName}</div></section>
         <table class="items-table"><thead><tr><th>Product</th><th>Qty</th><th>Rate</th><th>Amount</th>${warrantyHeading}</tr></thead><tbody>${rows}</tbody></table>
-        <div class="totals"><div><span>Subtotal</span><strong>₹${formatInr(printedSubtotal)}</strong></div><div><span>Discount</span><strong>- ₹${formatInr(printedDiscount)}</strong></div>
-          ${effectiveGstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><strong>₹${formatInr(printedGst)}</strong></div>` : ""}
-          <div class="grand"><span>Total</span><strong>₹${formatInr(printedGrandTotal)}</strong></div></div>
+        <div class="totals"><div><span>Subtotal</span><strong>${formatInr(printedSubtotal)}</strong></div><div><span>Discount</span><strong>- ${formatInr(printedDiscount)}</strong></div>
+          ${effectiveGstEnabled ? `<div><span>${escapeHtml(gstLabel || (rateSummary.length > 0 ? "Total GST" : `GST (${Number(gstRate)}%)`))}</span><strong>${formatInr(printedGst)}</strong></div>` : ""}
+          <div class="grand"><span>Total</span><strong>${formatInr(printedGrandTotal)}</strong></div></div>
         ${pageGstSummaryHtml}
         ${warrantyTerms}
         ${settings.footer ? `<footer class="footer">${escapeHtml(settings.footer)}</footer>` : ""}
