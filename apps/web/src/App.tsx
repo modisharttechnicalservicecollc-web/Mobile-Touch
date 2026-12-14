@@ -170,6 +170,7 @@ function AppShell() {
   });
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [auditInitialAction, setAuditInitialAction] = useState("");
+  const [prefillBarcode, setPrefillBarcode] = useState("");
 
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<string>(() => readStoredOwnerBranch());
@@ -238,6 +239,15 @@ function AppShell() {
 
   const handleConsumePrefill = useCallback(() => {
     setPrefillReorder(null);
+  }, []);
+
+  const handleAddProductByBarcode = useCallback((barcode: string) => {
+    setPrefillBarcode(barcode);
+    setActive("Products");
+  }, []);
+
+  const handleConsumePrefillBarcode = useCallback(() => {
+    setPrefillBarcode("");
   }, []);
   const currentUserIdRef = useRef<string | null>(null);
   const verifiedUserIdRef = useRef<string | null>(null);
@@ -927,6 +937,9 @@ function AppShell() {
                 <Products
                   selectedBranchId={profile.role === "owner" ? selectedBranchId : undefined}
                   onSelectBranchId={profile.role === "owner" ? handleSelectBranch : undefined}
+                  prefillBarcode={prefillBarcode}
+                  onConsumePrefillBarcode={handleConsumePrefillBarcode}
+                  shopName={branding.shop_name}
                 />
               ) : active === "Inventory & Stock" ? (
                 <Inventory
@@ -938,6 +951,7 @@ function AppShell() {
                   userId={session.user.id}
                   selectedBranchId={profile.role === "owner" ? selectedBranchId : undefined}
                   onSelectBranchId={profile.role === "owner" ? handleSelectBranch : undefined}
+                  onAddProductByBarcode={profile.role !== "staff" ? handleAddProductByBarcode : undefined}
                 />
               ) : active === "Purchases" ? (
                 <Purchases

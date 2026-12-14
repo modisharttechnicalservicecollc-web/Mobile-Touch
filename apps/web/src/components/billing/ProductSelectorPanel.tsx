@@ -4,7 +4,7 @@ import type { OtherBranchAvailability, Product } from "./types";
 type ProductSelectorPanelProps = {
   search: string;
   scanInputRef?: RefObject<HTMLInputElement | null>;
-  scanFeedback?: { kind: "success" | "error"; message: string } | null;
+  scanFeedback?: { kind: "success" | "error"; message: string; notFoundBarcode?: string } | null;
   brand: string;
   model: string;
   category: string;
@@ -25,6 +25,7 @@ type ProductSelectorPanelProps = {
   onCategoryChange: (value: string) => void;
   onQuickAddProduct: (product: Product) => void;
   onRequestTransfer?: (product: Product, fromBranch: OtherBranchAvailability) => void;
+  onAddProductByBarcode?: (barcode: string) => void;
 };
 
 const moneyInr = (value: number) =>
@@ -64,6 +65,7 @@ export function ProductSelectorPanel({
   onCategoryChange,
   onQuickAddProduct,
   onRequestTransfer,
+  onAddProductByBarcode,
 }: ProductSelectorPanelProps) {
   const [highlightIndex, setHighlightIndex] = useState(0);
   const [browseOpen, setBrowseOpen] = useState(false);
@@ -352,9 +354,26 @@ export function ProductSelectorPanel({
             fontWeight: 600,
             background: scanFeedback.kind === "success" ? "#dcfce7" : "#fee2e2",
             color: scanFeedback.kind === "success" ? "#166534" : "#991b1b",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            flexWrap: "wrap",
           }}
         >
-          {scanFeedback.message}
+          <span>{scanFeedback.message}</span>
+          {scanFeedback.kind === "error" &&
+            scanFeedback.notFoundBarcode &&
+            onAddProductByBarcode && (
+              <button
+                type="button"
+                className="module-primary"
+                style={{ padding: "5px 10px", fontSize: "12px" }}
+                onClick={() => onAddProductByBarcode(scanFeedback.notFoundBarcode!)}
+              >
+                Add product?
+              </button>
+            )}
         </div>
       )}
 

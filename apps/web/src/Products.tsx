@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Smartphone, Tag } from "lucide-react";
 import { apiFetch } from "./lib/api";
+import { invalidateCache } from "./lib/clientCache";
 import {
   isAssignedBranchForbidden,
   resolveSingleBranchId,
@@ -16,6 +17,8 @@ import {
 import { useRememberedTab } from "./components/ui/useRememberedTab";
 import { ShinyButton } from "./components/ui/ShinyButton";
 import { downloadProductGstTemplate, parseProductGstUpload } from "./stockExcel";
+import { ProductImportModal } from "./components/products/ProductImportModal";
+import { PrintLabelsModal } from "./components/products/PrintLabelsModal";
 import "./Products.css";
 
 type Branch = {
@@ -70,10 +73,19 @@ type ProductTab = "all" | "active" | "inactive" | "categories";
 export default function Products({
   selectedBranchId,
   onSelectBranchId,
+  prefillBarcode = "",
+  onConsumePrefillBarcode,
+  shopName = "Mobile Touch",
 }: {
   selectedBranchId?: string;
   onSelectBranchId?: (branchId: string) => void;
+  prefillBarcode?: string;
+  onConsumePrefillBarcode?: () => void;
+  shopName?: string;
 }) {
+  const [importOpen, setImportOpen] = useState(false);
+  const [labelsOpen, setLabelsOpen] = useState(false);
+  const [generatingBarcodes, setGeneratingBarcodes] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -90,6 +102,19 @@ export default function Products({
 
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
+
+  useEffect(() => {
+    if (!prefillBarcode) return;
+    const timer = window.setTimeout(() => {
+      setEditingId(null);
+      setEditingPhotoUrl(null);
+      setPhotoFile(null);
+      setForm({ ...emptyForm, barcode: prefillBarcode });
+      setShowForm(true);
+      onConsumePrefillBarcode?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [prefillBarcode, onConsumePrefillBarcode]);
   const [activeTab, setActiveTab] = useRememberedTab<ProductTab>(
     "mt_tab_products",
     "active",
@@ -525,7 +550,56 @@ export default function Products({
         title="Products & Inventory"
         subtitle="Manage your product catalogue and branch stock."
         secondaryActions={
-          <StatusBadge variant="info">{role.toUpperCase()}</StatusBadge>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+            <StatusBadge variant="info">{role.toUpperCase()}</StatusBadge>
+            <button
+              type="button"
+              className="module-secondary"
+              onClick={() => setImportOpen(true)}
+            >
+              Import Excel
+            </button>
+            <button
+              type="button"
+              className="module-secondary"
+              onClick={() => setLabelsOpen(true)}
+              disabled={products.length === 0}
+            >
+              Print Labels
+            </button>
+            {role === "owner" && (
+              <button
+                type="button"
+                className="module-secondary"
+                disabled={generatingBarcodes}
+                onClick={async () => {
+                  try {
+                    setGeneratingBarcodes(true);
+                    setError("");
+                    const res = await apiFetch<{ updated_count: number }>(
+                      "/api/products/generate-barcodes",
+                      { method: "POST" }
+                    );
+                    setSuccess(
+                      `Generated internal barcodes for ${res.updated_count} ${
+                        res.updated_count === 1 ? "product" : "products"
+                      }.`
+                    );
+                    invalidateCache("products");
+                    await loadProducts(branchId);
+                  } catch (err) {
+                    setError(
+                      err instanceof Error ? err.message : "Unable to generate barcodes."
+                    );
+                  } finally {
+                    setGeneratingBarcodes(false);
+                  }
+                }}
+              >
+                {generatingBarcodes ? "Generating..." : "Generate Missing Barcodes"}
+              </button>
+            )}
+          </div>
         }
         primaryAction={
           <ShinyButton type="button" onClick={openAddForm}>
@@ -760,12 +834,32 @@ export default function Products({
               </label>
 
               <label>
-                Barcode (Optional)
+                Barcode (Optional — auto-generated if empty)
                 <input
                   value={form.barcode}
                   onChange={(e) => updateField("barcode", e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                    }
+                  }}
                   placeholder="Scan or enter barcode"
                 />
+                {(() => {
+                  const clean = form.barcode.trim().toLowerCase();
+                  if (!clean) return null;
+                  const dup = products.find(
+                    (p) =>
+                      p.id !== editingId &&
+                      String(p.barcode || "").trim().toLowerCase() === clean
+                  );
+                  if (!dup) return null;
+                  return (
+                    <small style={{ color: "#b91c1c", fontWeight: 600 }}>
+                      Warning: barcode already used by {dup.product_name} ({dup.product_code})
+                    </small>
+                  );
+                })()}
               </label>
 
               <label>
@@ -1271,6 +1365,28 @@ export default function Products({
         })()}
       </div>
       )}
+
+      <ProductImportModal
+        open={importOpen}
+        branches={branches}
+        categories={categories}
+        onClose={() => setImportOpen(false)}
+        onImported={(msg) => {
+          setSuccess(msg);
+          invalidateCache("products");
+          invalidateCache("inventory");
+          invalidateCache("dashboard");
+          void loadProducts(branchId);
+        }}
+      />
+
+      <PrintLabelsModal
+        open={labelsOpen}
+        products={products}
+        categories={categories}
+        shopName={shopName}
+        onClose={() => setLabelsOpen(false)}
+      />
     </div>
   );
 }

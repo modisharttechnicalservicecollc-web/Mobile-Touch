@@ -23,6 +23,7 @@ const {
   signProductPhotoMap,
 } = require("../utils/productPhotos");
 const { effectiveLowStockLevel } = require("../utils/stockStatus");
+const { nextInternalEan13 } = require("../utils/barcode");
 
 const photoUpload = multer({
   storage: multer.memoryStorage(),
@@ -373,13 +374,15 @@ router.post("/", authenticate({ roles: ["owner", "admin"], allowNative: true }),
       }
     }
 
+    const finalBarcode = cleanBarcode || (await nextInternalEan13(supabaseAdmin));
+
     const { data: product, error: insertError } =
       await supabaseAdmin
         .from("products")
         .insert({
           product_code: code,
           product_name: name,
-          barcode: cleanBarcode,
+          barcode: finalBarcode,
           brand: String(brand || "").trim() || null,
           model: String(model || "").trim() || null,
           compatible_models: String(req.body.compatible_models || "").trim() || null,
@@ -987,5 +990,438 @@ router.post(
     }
   }
 );
+
+const ALLOWED_IMPORT_GST_RATES = new Set([0, 5, 12, 18, 28]);
+
+async function evaluateProductImportRows({
+  rows,
+  profile,
+  createMissingCategories = false,
+}) {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error("No product rows found in the uploaded file.");
+  }
+  if (rows.length > 2000) {
+    throw new Error("A single import file can include at most 2,000 rows.");
+  }
+
+  const [{ data: existingProducts, error: prodErr }, { data: categories, error: catErr }, { data: branches, error: brErr }] =
+    await Promise.all([
+      supabaseAdmin
+        .from("products")
+        .select("id, product_code, barcode, product_name, category_id"),
+      supabaseAdmin
+        .from("categories")
+        .select("id, category_name, is_active"),
+      supabaseAdmin
+        .from("branches")
+        .select("id, branch_code, branch_name")
+        .eq("is_active", true)
+        .order("branch_code"),
+    ]);
+
+  if (prodErr) throw prodErr;
+  if (catErr) throw catErr;
+  if (brErr) throw brErr;
+
+  const byBarcode = new Map();
+  const byCode = new Map();
+  for (const p of existingProducts || []) {
+    if (p.barcode) byBarcode.set(String(p.barcode).trim().toLowerCase(), p);
+    if (p.product_code) byCode.set(String(p.product_code).trim().toLowerCase(), p);
+  }
+
+  const categoryMap = new Map();
+  for (const c of categories || []) {
+    if (c.category_name) {
+      categoryMap.set(String(c.category_name).trim().toLowerCase(), c);
+    }
+  }
+
+  const branchByCode = new Map();
+  for (const b of branches || []) {
+    if (b.branch_code) {
+      const upper = String(b.branch_code).trim().toUpperCase();
+      branchByCode.set(upper, b);
+      branchByCode.set(upper.replace(/[^A-Z0-9]/g, ""), b);
+    }
+  }
+
+  const seenBarcodes = new Set();
+  const seenCodes = new Set();
+  const unknownCategories = new Set();
+  const evaluated = [];
+
+  for (let idx = 0; idx < rows.length; idx += 1) {
+    const raw = rows[idx] || {};
+    const rowNumber = Number(raw.row_number) || idx + 2;
+    const productCode = String(raw.product_code || "").trim();
+    const productName = String(raw.product_name || "").trim();
+    const brand = String(raw.brand || "").trim();
+    const model = String(raw.model || "").trim();
+    const categoryName = String(raw.category || "").trim();
+    const barcode = String(raw.barcode || "").trim();
+    const sellingPrice = Number(raw.selling_price);
+    const purchasePriceRaw =
+      raw.purchase_price !== undefined && raw.purchase_price !== null && String(raw.purchase_price).trim() !== ""
+        ? Number(raw.purchase_price)
+        : null;
+    const gstRateRaw =
+      raw.gst_rate !== undefined && raw.gst_rate !== null && String(raw.gst_rate).trim() !== ""
+        ? Number(raw.gst_rate)
+        : 18;
+    const priceIncludesGst =
+      raw.price_includes_gst === undefined || raw.price_includes_gst === null || raw.price_includes_gst === ""
+        ? true
+        : typeof raw.price_includes_gst === "boolean"
+          ? raw.price_includes_gst
+          : !["no", "false", "0", "n"].includes(String(raw.price_includes_gst).trim().toLowerCase());
+    const lowStockRaw =
+      raw.low_stock_level !== undefined && raw.low_stock_level !== null && String(raw.low_stock_level).trim() !== ""
+        ? Number(raw.low_stock_level)
+        : 5;
+
+    const reasons = [];
+    if (!productName) reasons.push("Missing product_name");
+    if (!categoryName) reasons.push("Missing category");
+    if (
+      raw.selling_price === undefined ||
+      raw.selling_price === null ||
+      String(raw.selling_price).trim() === "" ||
+      !Number.isFinite(sellingPrice) ||
+      sellingPrice < 0
+    ) {
+      reasons.push("Invalid selling_price");
+    }
+    if (purchasePriceRaw !== null && (!Number.isFinite(purchasePriceRaw) || purchasePriceRaw < 0)) {
+      reasons.push("Invalid purchase_price");
+    }
+    if (!ALLOWED_IMPORT_GST_RATES.has(gstRateRaw)) {
+      reasons.push("gst_rate must be 0, 5, 12, 18, or 28");
+    }
+    if (!Number.isInteger(lowStockRaw) || lowStockRaw < 0) {
+      reasons.push("low_stock_level must be a non-negative whole number");
+    }
+
+    const barcodeKey = barcode.toLowerCase();
+    const codeKey = productCode.toLowerCase();
+
+    if (barcode) {
+      if (seenBarcodes.has(barcodeKey)) {
+        reasons.push(`Duplicate barcode in file: ${barcode}`);
+      }
+      seenBarcodes.add(barcodeKey);
+    }
+    if (productCode) {
+      if (seenCodes.has(codeKey)) {
+        reasons.push(`Duplicate product_code in file: ${productCode}`);
+      }
+      seenCodes.add(codeKey);
+    }
+
+    const matchedByBarcode = barcode ? byBarcode.get(barcodeKey) || null : null;
+    const matchedByCode = productCode ? byCode.get(codeKey) || null : null;
+    let matchedProduct = matchedByBarcode || matchedByCode;
+
+    if (matchedByBarcode && matchedByCode && matchedByBarcode.id !== matchedByCode.id) {
+      reasons.push("Barcode and product_code match two different existing products");
+      matchedProduct = null;
+    } else if (matchedByCode && barcode && matchedByBarcode && matchedByBarcode.id !== matchedByCode.id) {
+      reasons.push(`Barcode ${barcode} already belongs to another product in DB`);
+    }
+
+    const catKey = categoryName.toLowerCase();
+    const matchedCategory = categoryName ? categoryMap.get(catKey) || null : null;
+    let unknownCategoryFlag = false;
+    if (categoryName && !matchedCategory) {
+      unknownCategories.add(categoryName);
+      if (!createMissingCategories) {
+        unknownCategoryFlag = true;
+        reasons.push(`Unknown category: ${categoryName}`);
+      }
+    }
+
+    const openingStocks = {};
+    const rawStocks = raw.opening_stocks && typeof raw.opening_stocks === "object" ? raw.opening_stocks : {};
+    for (const [rawBranchCode, rawQty] of Object.entries(rawStocks)) {
+      if (rawQty === undefined || rawQty === null || String(rawQty).trim() === "") continue;
+      const qty = Number(rawQty);
+      const bCode = String(rawBranchCode).trim().toUpperCase();
+      const branch = branchByCode.get(bCode) || branchByCode.get(bCode.replace(/[^A-Z0-9]/g, ""));
+      if (!branch) {
+        reasons.push(`Unknown branch code in opening stock: ${bCode}`);
+        continue;
+      }
+      if (!Number.isInteger(qty) || qty < 0) {
+        reasons.push(`Invalid opening stock for ${bCode}`);
+        continue;
+      }
+      if (qty > 0 && profile.role === "admin" && branch.id !== profile.branch_id) {
+        reasons.push(`Admin can only set opening stock for assigned branch (${branch.branch_code} blocked)`);
+        continue;
+      }
+      if (qty > 0) {
+        openingStocks[branch.branch_code.toUpperCase()] = qty;
+      }
+    }
+
+    const action = reasons.length > 0 ? "error" : matchedProduct ? "update" : "new";
+    evaluated.push({
+      row_number: rowNumber,
+      action,
+      reason: reasons.join("; "),
+      unknown_category: unknownCategoryFlag,
+      matched_product_id: matchedProduct?.id || null,
+      product_code: productCode,
+      product_name: productName,
+      brand,
+      model,
+      category: categoryName,
+      category_id: matchedCategory?.id || null,
+      barcode,
+      selling_price: Number.isFinite(sellingPrice) ? sellingPrice : 0,
+      purchase_price: purchasePriceRaw,
+      gst_rate: gstRateRaw,
+      price_includes_gst: priceIncludesGst,
+      low_stock_level: Number.isInteger(lowStockRaw) && lowStockRaw >= 0 ? lowStockRaw : 5,
+      opening_stocks: openingStocks,
+    });
+  }
+
+  return {
+    branches: branches || [],
+    summary: {
+      total: evaluated.length,
+      new_count: evaluated.filter((r) => r.action === "new").length,
+      update_count: evaluated.filter((r) => r.action === "update").length,
+      error_count: evaluated.filter((r) => r.action === "error").length,
+      unknown_categories: Array.from(unknownCategories),
+    },
+    rows: evaluated,
+  };
+}
+
+// POST: Owner-only bulk generate internal EAN-13 barcodes for products missing one
+router.post("/generate-barcodes", authenticate({ roles: ["owner"] }), async (req, res) => {
+  try {
+    const { data, error } = await supabaseAdmin.rpc("generate_missing_barcodes", {
+      p_user_id: req.user.id,
+    });
+
+    if (!error && data) {
+      return sendSuccess(res, {
+        message: `Generated barcodes for ${data.updated_count || 0} products.`,
+        data: { updated_count: Number(data.updated_count || 0) },
+      });
+    }
+
+    // Fallback if RPC is not yet migrated
+    const { data: missing, error: listErr } = await supabaseAdmin
+      .from("products")
+      .select("id")
+      .or("barcode.is.null,barcode.eq.");
+    if (listErr) throw listErr;
+
+    let updatedCount = 0;
+    for (const row of missing || []) {
+      const code = await nextInternalEan13(supabaseAdmin);
+      const { error: updErr } = await supabaseAdmin
+        .from("products")
+        .update({ barcode: code })
+        .eq("id", row.id);
+      if (updErr) throw updErr;
+      updatedCount += 1;
+    }
+
+    return sendSuccess(res, {
+      message: `Generated barcodes for ${updatedCount} ${updatedCount === 1 ? "product" : "products"}.`,
+      data: { updated_count: updatedCount },
+    });
+  } catch (error) {
+    console.error("Generate barcodes error:", error?.code ? `[${error.code}] ${error.message}` : error?.message);
+    return sendError(res, { status: 500, message: "Unable to generate missing barcodes." });
+  }
+});
+
+// POST: Preview Excel product import (no DB writes)
+router.post("/import/preview", authenticate({ roles: ["owner", "admin"] }), async (req, res) => {
+  try {
+    const { rows, create_missing_categories } = req.body || {};
+    const evaluation = await evaluateProductImportRows({
+      rows,
+      profile: req.profile,
+      createMissingCategories: Boolean(create_missing_categories),
+    });
+
+    return sendSuccess(res, {
+      message: "Import preview ready.",
+      data: {
+        summary: evaluation.summary,
+        rows: evaluation.rows,
+      },
+    });
+  } catch (error) {
+    return sendError(res, {
+      status: 400,
+      message: error instanceof Error ? error.message : "Unable to preview product import.",
+    });
+  }
+});
+
+// POST: Confirm Excel product import (creates/updates products, optional categories, opening stock)
+router.post("/import/confirm", authenticate({ roles: ["owner", "admin"] }), async (req, res) => {
+  try {
+    const { rows, create_missing_categories } = req.body || {};
+    const evaluation = await evaluateProductImportRows({
+      rows,
+      profile: req.profile,
+      createMissingCategories: Boolean(create_missing_categories),
+    });
+
+    const validRows = evaluation.rows.filter((r) => r.action !== "error");
+    if (validRows.length === 0) {
+      return sendError(res, {
+        status: 400,
+        message: "No valid rows to import. Fix the errors and try again.",
+      });
+    }
+
+    const branchByCode = new Map(
+      evaluation.branches.map((b) => [String(b.branch_code).toUpperCase(), b])
+    );
+
+    const createdCategories = new Map();
+    if (create_missing_categories) {
+      for (const row of validRows) {
+        if (!row.category_id && row.category) {
+          const catKey = row.category.toLowerCase();
+          if (!createdCategories.has(catKey)) {
+            const { data: newCat, error: catErr } = await supabaseAdmin
+              .from("categories")
+              .insert({ category_name: row.category, is_active: true })
+              .select("id, category_name")
+              .single();
+            if (catErr) throw catErr;
+            createdCategories.set(catKey, newCat.id);
+          }
+          row.category_id = createdCategories.get(catKey);
+        }
+      }
+    }
+
+    let createdCount = 0;
+    let updatedCount = 0;
+    let stockAdjustedCount = 0;
+
+    for (const row of validRows) {
+      let productId = row.matched_product_id;
+
+      if (row.action === "new") {
+        const autoCode =
+          row.product_code ||
+          `PRD-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+        const finalBarcode = row.barcode || (await nextInternalEan13(supabaseAdmin));
+
+        const { data: inserted, error: insErr } = await supabaseAdmin
+          .from("products")
+          .insert({
+            product_code: autoCode,
+            product_name: row.product_name,
+            barcode: finalBarcode,
+            brand: row.brand || null,
+            model: row.model || null,
+            category_id: row.category_id,
+            selling_price: row.selling_price,
+            gst_rate: row.gst_rate,
+            price_includes_gst: row.price_includes_gst,
+            is_active: true,
+          })
+          .select("id")
+          .single();
+        if (insErr) throw insErr;
+        productId = inserted.id;
+        createdCount += 1;
+
+        const targetBranchId = req.profile.branch_id || evaluation.branches[0]?.id;
+        if (targetBranchId) {
+          await supabaseAdmin
+            .from("branch_stock")
+            .upsert(
+              {
+                branch_id: targetBranchId,
+                product_id: productId,
+                quantity: 0,
+                low_stock_level: row.low_stock_level,
+              },
+              { onConflict: "branch_id,product_id" }
+            );
+        }
+      } else if (row.action === "update" && productId) {
+        const updates = {
+          product_name: row.product_name,
+          brand: row.brand || null,
+          model: row.model || null,
+          category_id: row.category_id,
+          selling_price: row.selling_price,
+          gst_rate: row.gst_rate,
+          price_includes_gst: row.price_includes_gst,
+        };
+        if (row.barcode) updates.barcode = row.barcode;
+
+        const { error: updErr } = await supabaseAdmin
+          .from("products")
+          .update(updates)
+          .eq("id", productId);
+        if (updErr) throw updErr;
+        updatedCount += 1;
+      }
+
+      if (productId) {
+        for (const [bCode, qty] of Object.entries(row.opening_stocks || {})) {
+          const branch = branchByCode.get(bCode);
+          if (!branch || qty <= 0) continue;
+          const { error: adjErr } = await supabaseAdmin.rpc("adjust_branch_stock", {
+            p_user_id: req.user.id,
+            p_branch_id: branch.id,
+            p_product_id: productId,
+            p_adjustment_type: "add",
+            p_quantity: qty,
+            p_reason: "Opening stock (import)",
+          });
+          if (adjErr) throw adjErr;
+          stockAdjustedCount += 1;
+        }
+      }
+    }
+
+    await supabaseAdmin.from("audit_logs").insert({
+      branch_id: req.profile.branch_id || null,
+      user_id: req.user.id,
+      action: "products_excel_imported",
+      table_name: "products",
+      details: {
+        created_count: createdCount,
+        updated_count: updatedCount,
+        categories_created: createdCategories.size,
+        stock_adjusted_count: stockAdjustedCount,
+        skipped_errors: evaluation.summary.error_count,
+      },
+    });
+
+    return sendSuccess(res, {
+      message: `Imported ${createdCount} new and ${updatedCount} updated products.`,
+      data: {
+        created_count: createdCount,
+        updated_count: updatedCount,
+        categories_created: createdCategories.size,
+        stock_adjusted_count: stockAdjustedCount,
+        skipped_errors: evaluation.summary.error_count,
+      },
+    });
+  } catch (error) {
+    console.error("Product import confirm error:", error?.code ? `[${error.code}] ${error.message}` : error?.message);
+    return sendError(res, { status: 500, message: "Unable to complete product import." });
+  }
+});
 
 module.exports = router;

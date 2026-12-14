@@ -73,10 +73,12 @@ export default function Billing({
   userId = "default",
   selectedBranchId,
   onSelectBranchId,
+  onAddProductByBarcode,
 }: {
   userId?: string;
   selectedBranchId?: string;
   onSelectBranchId?: (branchId: string) => void;
+  onAddProductByBarcode?: (barcode: string) => void;
 }) {
   const { toast, confirm } = useFeedback();
   const [search, setSearch] = useState("");
@@ -139,7 +141,26 @@ export default function Billing({
   const [scanFeedback, setScanFeedback] = useState<{
     kind: "success" | "error";
     message: string;
+    notFoundBarcode?: string;
   } | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      const active = document.activeElement;
+      const isEditingControl =
+        active instanceof HTMLElement &&
+        (["INPUT", "SELECT", "TEXTAREA", "BUTTON", "A"].includes(active.tagName) ||
+          active.isContentEditable);
+      if (isEditingControl) return;
+      if (e.key === "Enter" || e.key.length === 1) {
+        scanInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const [billDate] = useState(() => formatBusinessLongDate(new Date()));
 
@@ -617,14 +638,14 @@ export default function Billing({
 
   function handleBarcodeScan(rawCode: string) {
     const product = findProductByScanCode(products, rawCode);
-    const showFeedback = (kind: "success" | "error", message: string) => {
-      setScanFeedback({ kind, message });
+    const showFeedback = (kind: "success" | "error", message: string, notFoundBarcode?: string) => {
+      setScanFeedback({ kind, message, notFoundBarcode });
       playScanBeep(kind === "success");
       window.setTimeout(() => {
         setScanFeedback((current) =>
           current?.message === message ? null : current
         );
-      }, 2600);
+      }, notFoundBarcode ? 6000 : 2600);
       window.setTimeout(() => {
         const active = document.activeElement;
         const hasOpenDialog = Boolean(document.querySelector('[role="dialog"]'));
@@ -641,7 +662,14 @@ export default function Billing({
     };
 
     if (!product) {
-      showFeedback("error", `No product found for code "${rawCode.trim()}".`);
+      const trimmed = rawCode.trim();
+      showFeedback(
+        "error",
+        onAddProductByBarcode
+          ? `Not found (${trimmed}) — add product?`
+          : `No product found for code "${trimmed}".`,
+        trimmed
+      );
       return;
     }
 
@@ -1268,6 +1296,7 @@ export default function Billing({
           onCategoryChange={setCategory}
           onQuickAddProduct={quickAddProduct}
           onRequestTransfer={(product, fromBranch) => void handleRequestTransfer(product, fromBranch)}
+          onAddProductByBarcode={userRole !== "staff" ? onAddProductByBarcode : undefined}
         />
 
         <section className="cart-panel" id="billing-cart-panel">

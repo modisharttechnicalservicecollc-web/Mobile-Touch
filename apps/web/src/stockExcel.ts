@@ -262,7 +262,7 @@ export async function parseProductGstUpload(file: File): Promise<ProductGstUploa
   return parsed;
 }
 
-async function readXlsxSheetMatrix(file: File, preferredSheetName: string): Promise<string[][]> {
+export async function readXlsxSheetMatrix(file: File, preferredSheetName: string): Promise<string[][]> {
   if (!file.name.toLowerCase().endsWith(".xlsx")) throw new Error("Please upload an Excel .xlsx file.");
   const zip = await unzipXlsx(file);
   const workbookText = await zip.read("xl/workbook.xml");
